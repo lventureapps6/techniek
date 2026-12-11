@@ -826,6 +826,8 @@
     if (it.wacht) main.appendChild(h('div.melding', 'Wacht op verzending.'));
     main.appendChild(h('div.fotos', fotoVak(it, 'foto1', 'Foto 1'), fotoVak(it, 'foto2', 'Foto 2')));
     if (mag) main.appendChild(h('button.knop.donker', { type: 'button', text: 'Tweede foto', onclick: function () { var b = this; vast(b, bewaar).then(function () { neemFoto({ id: it.id, soort: 'foto2' }); }); } }));
+    // Opnemen meteen onder de foto's: wie spreekt in plaats van typt, hoeft niet eerst naar onderen te vegen.
+    voegToe(main, opnameEl(it, L.kanUpload('opname', it, g).ok));
     if (it.opvolgingVan) main.appendChild(h('div.melding.warn', { text: 'Opvolging van ' + it.opvolgingVan + ' · definitief tegen ' + datum(it.einddatum) }));
 
     var vorm = h('div');
@@ -862,8 +864,6 @@
           zetMelding(r.ok ? 'Voorstel overgenomen.' : 'Niet overgenomen: ' + r.reden, r.ok ? 'ok' : 'bad'); render();
         });
       } })));
-    voegToe(main, opnameEl(it, L.kanUpload('opname', it, g).ok));
-
     if (mag) main.appendChild(h('button.knop.geel', { type: 'button', text: 'BEWAAR', onclick: function () {
       vast(this, bewaar).then(function (r) {
         if (!r) return;

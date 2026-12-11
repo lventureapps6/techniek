@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Techniek – dashboard</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="dashboard.css">
+<script>
+  // Adres en sleutel komen via het instelscherm in localStorage, nooit in dit bestand.
+  var CONFIG = { APP_VERSION: '0.5.0', REGELS_VERSIE: '0.5.0', ENDPOINT_URL: '', APP_KEY: '', SYNC_SEC: 60, STALE_MINUTES: 5 };
+</script>
+</head>
+<body>
+<header class="balk">
+  <span class="merk">TECHNIEK</span>
+  <nav class="tabs" aria-label="Tabs" id="tabs" hidden>
+    <a href="#overzicht">Overzicht</a><a href="#herstellingen">Herstellingen</a><a href="#bestellingen">Bestellingen</a><a href="#productdata">Productdata</a><a href="#voorstellen" hidden>Voorstellen</a><a href="#cijfers">Cijfers</a><a href="#log" hidden>Log</a><a href="#beheer" hidden>Beheer</a>
+  </nav>
+  <div class="rechts" id="rechts" hidden>
+    <span class="vers" id="vers" title="Tijdstip van de gegevens">gegevens –</span>
+    <button class="knopje" type="button" id="ververs" title="Gegevens verversen">↻ Verversen</button>
+    <span class="wie" id="wie"></span>
+    <button class="knopje" type="button" id="afmelden">Afmelden</button>
+  </div>
+</header>
+<div class="banner rood" id="banner" role="alert" hidden></div>
+<main id="werk"></main>
+<footer class="voet"><span id="voetversie">dashboard</span><span>Toetsen in Herstellingen: ↑ ↓ selectie · Enter paneel · Esc sluiten · / zoeken</span>
+  <a href="#instellen" id="voetinstel">Instellingen</a></footer>
+<div class="tip" id="tip" hidden></div>
+<script src="technieklogic.js"></script>
+<script src="net.js"></script>
+<script src="zoeklogic.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

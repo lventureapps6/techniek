@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Techniek</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+
+<script>
+/* ======================================================================
+   CONFIGURATIE – alle instelbare waarden staan hier samen.
+   Sleutel en adres NIET hier invullen als de repository publiek is:
+   per toestel in ⚙.
+   ====================================================================== */
+var CONFIG = {
+  APP_VERSION: "0.5.0",
+  ENDPOINT_URL: "",            // web-app-adres van het Apps Script "Techniek" (eindigt op /exec)
+  APP_KEY: "",                 // leeg laten; per toestel in ⚙
+  REFRESH_MINUTES: 3,          // vanzelf ophalen terwijl de app open staat
+  STALE_MINUTES: 15,           // ouder dan dit: tijdstip bovenaan oranje
+  LANCEER_TIMEOUT_MS: 150000,   // zo lang wacht LANCEER hoogstens op de eerdere wijzigingen van het concept; boven de 120 s van een upload, want een wijziging kan achter een opname (met haar omzetting) wachten
+  LANCEER_ID_MINUTEN: 10,      // een nieuwe tik op LANCEER binnen deze tijd hergebruikt hetzelfde gebeurtenis-ID
+  INITIALEN_MINUTEN: 5,        // gedeelde tablet: initialen onthouden en terugvallen op de gedeelde gebruiker
+  OPSLAG_MB: 200,              // opgehaalde en geüploade foto's en opnames samen hoogstens zoveel; de langst niet geopende eerst weg
+  FOTO_MAX: 1600, FOTO_Q: 0.85,
+  OPNAME_MAX_S: 120, OPNAME_BPS: 32000,   // een opname stopt vanzelf na zoveel seconden; gevraagde bitrate
+  MINI_MAX: 240, MINI_Q: 0.7
+};
+</script>
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: Roboto, "Segoe UI", system-ui, sans-serif; font-weight: 700;
+    background: #000; color: #fff; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  ::selection { background: #ffd500; color: #000; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { border: 0; cursor: pointer; background: none; }
+  :focus-visible { outline: 3px solid #ffd500; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* Bovenbalk: Start, naam van het scherm, versheid van de gegevens */
+  #top { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 4px 8px; padding-top: max(4px, env(safe-area-inset-top)); background: #1a1a1a; }
+  #bStart { flex: 0 0 auto; background: #ffd500; color: #000; border-radius: 6px; padding: 4px 10px; font-size: clamp(14px, 4.2vw, 24px); font-weight: 900; }
+  #titel { flex: 1 1 auto; min-width: 0; font-size: clamp(15px, 4.6vw, 28px); font-weight: 900; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #fresh { flex: 0 0 auto; font-size: clamp(14px, 4.4vw, 26px); font-weight: 900; padding: 1px 8px; border-radius: 6px; background: #0a8f2e; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #fresh.stale { background: #ff9800; color: #000; }
+  #fresh.none { background: #d00000; }
+  #net { flex: 0 0 auto; width: 100%; text-align: left; font-size: clamp(12px, 3.8vw, 20px); font-weight: 500; padding: 3px 8px; background: #1a1a1a; color: #bdbdbd; border-bottom: 2px solid #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #net.bad { background: #ff9800; color: #000; font-weight: 700; }
+
+  #main { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px 8px 24px; }
+  #foot { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 0 8px; padding-bottom: env(safe-area-inset-bottom); background: #1a1a1a; color: #bdbdbd; font-size: clamp(12px, 3.6vw, 18px); font-weight: 500; }
+  #versie { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  #bWie { flex: 1 1 auto; text-align: center; color: #fff; font-weight: 700; padding: 8px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #gear { flex: 0 0 auto; font-size: clamp(22px, 7vw, 34px); padding: 0 8px; color: #fff; line-height: 1.3; }
+
+  /* Knoppen */
+  .knop { display: block; width: 100%; min-height: clamp(52px, 14vw, 80px); margin: 8px 0; border-radius: 8px; background: #fff; color: #000; font-size: clamp(17px, 5.4vw, 30px); font-weight: 900; padding: 6px 10px; text-align: center; line-height: 1.1; }
+  .knop:active { background: #ffd500; }
+  .knop.geel { background: #ffd500; }
+  .knop.groen { background: #0a8f2e; color: #fff; }
+  .knop.rood { background: #d00000; color: #fff; }
+  .knop.donker { background: #333; color: #fff; min-height: 48px; font-size: clamp(15px, 4.6vw, 24px); }
+  .knop:disabled { background: #333; color: #8a8a8a; }
+  .knop small { display: block; font-size: .55em; font-weight: 500; margin-top: 2px; }
+  .knop.zeker { background: #ff9800; color: #000; }
+  #bFoto { min-height: clamp(96px, 30vw, 170px); font-size: clamp(28px, 9vw, 64px); line-height: 1.05; background: #ffd500; margin-top: 0; }
+
+  .blokbalk { display: block; width: 100%; background: #d00000; color: #fff; border-radius: 8px; padding: 10px; margin: 8px 0; font-size: clamp(22px, 7.5vw, 44px); font-weight: 900; text-align: center; }
+  .kop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 16px 0 6px; font-size: clamp(13px, 4vw, 22px); font-weight: 900; color: #bdbdbd; letter-spacing: .04em; text-transform: uppercase; }
+  .kop:first-child { margin-top: 4px; }
+  .kop .n { font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .uitleg { color: #bdbdbd; font-weight: 500; font-size: clamp(14px, 4.2vw, 22px); margin: 6px 0; line-height: 1.3; }
+  .melding { border-radius: 8px; padding: 10px; margin: 8px 0; font-size: clamp(15px, 4.6vw, 24px); font-weight: 700; line-height: 1.25; background: #1a1a1a; }
+  .melding.ok { background: #0a8f2e; }
+  .melding.bad { background: #d00000; }
+  .melding.warn { background: #ff9800; color: #000; }
+
+  /* Tegels van het blok Herstellingen */
+  .tegels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tegel { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: clamp(84px, 25vw, 140px); border-radius: 8px; background: #fff; color: #000; padding: 8px 10px; text-align: left; }
+  .tegel .getal { font-size: clamp(36px, 12vw, 72px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .tegel .naam { font-size: clamp(14px, 4.2vw, 24px); font-weight: 900; line-height: 1.1; }
+  .tegel.nul { background: #262626; color: #9e9e9e; }
+  .menublok { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; min-height: clamp(110px, 30vw, 170px); margin: 10px 0; padding: 14px 14px; border-radius: 10px; background: #ffd500; color: #000; text-align: left; }
+  .menublok .titel { display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: clamp(30px, 10vw, 56px); font-weight: 900; line-height: 1; }
+  .menublok .sub { font-size: clamp(15px, 4.4vw, 24px); font-weight: 700; line-height: 1.2; }
+  .menublok .badge { background: #d00000; color: #fff; border-radius: 999px; padding: 4px 12px; font-size: clamp(16px, 5vw, 28px); font-weight: 900; }
+  .tegel.let { background: #ffd500; }
+  .tegel:active { background: #ffd500; color: #000; }
+
+  /* Lijsten */
+  .rij { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; width: 100%; padding: 8px; border-top: 1px solid #262626; text-align: left; align-items: center; }
+  .rij:first-of-type { border-top: 0; }
+  .rij:active { background: #262626; }
+  .rij .lijn { grid-row: 1 / 3; min-width: 3.4em; text-align: center; padding: 6px; border-radius: 6px; background: #ffd500; color: #000; font-size: clamp(16px, 5.2vw, 30px); font-weight: 900; line-height: 1; }
+  .rij .lijn.blok { background: #d00000; color: #fff; }
+  .rij .lijn.geen { background: #333; color: #bdbdbd; }
+  .rij .wat { font-size: clamp(15px, 4.6vw, 24px); font-weight: 700; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .rij .meta { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: clamp(12px, 3.7vw, 19px); font-weight: 500; color: #bdbdbd; font-variant-numeric: tabular-nums; }
+  .rij .meta b { color: #fff; }
+  .rij.grijs { opacity: .5; }
+  .label { display: inline-block; padding: 0 6px; border-radius: 4px; font-weight: 900; background: #fff; color: #000; }
+  .label.rood { background: #d00000; color: #fff; }
+  .blokbalk.klein { font-size: clamp(16px, 4.5vw, 22px); font-weight: 700; text-align: left; }
+  .label.oranje { background: #ff9800; color: #000; }
+  .label.groen { background: #0a8f2e; color: #fff; }
+  .leeg { padding: 24px 8px; text-align: center; color: #bdbdbd; font-size: clamp(16px, 5vw, 28px); }
+
+  /* Velden */
+  .veld { margin: 14px 0 0; }
+  .veld > label, .veld > .lbl { display: block; font-size: clamp(13px, 4vw, 20px); font-weight: 900; color: #bdbdbd; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+  .veld input[type=text], .veld input[type=date], .veld input[type=password], .veld textarea, .veld select {
+    width: 100%; font-size: clamp(18px, 5.4vw, 28px); padding: 8px; background: #000; color: #fff; border: 2px solid #555; border-radius: 6px; caret-color: #ffd500; color-scheme: dark;
+  }
+  .veld textarea { min-height: 6em; resize: vertical; font-weight: 500; line-height: 1.3; }
+  .veld input:focus, .veld textarea:focus, .veld select:focus { border-color: #ffd500; outline: 0; }
+  .veld ::placeholder { color: #8a8a8a; font-weight: 500; }
+  .rooster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .rooster.twee { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rooster.drie { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rooster + .rooster { margin-top: 8px; }
+  .keuze { min-height: clamp(44px, 12vw, 64px); border-radius: 6px; background: #333; color: #fff; font-size: clamp(14px, 4.2vw, 22px); font-weight: 900; padding: 2px; line-height: 1.05; overflow-wrap: anywhere; }
+  .keuze.aan { background: #ffd500; color: #000; }
+  .keuze.aan.rood { background: #d00000; color: #fff; }
+  .keuze:disabled { opacity: .35; }
+
+  /* Detail */
+  .fotos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .foto { position: relative; aspect-ratio: 4 / 3; background: #1a1a1a; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #8a8a8a; font-size: 14px; font-weight: 500; }
+  .foto img { width: 100%; height: 100%; object-fit: cover; }
+  .foto .soort { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.75); color: #fff; padding: 0 6px; border-radius: 4px; font-size: 13px; }
+  .mini { width: 56px; height: 56px; border-radius: 6px; overflow: hidden; background: #1a1a1a; grid-row: 1 / 3; }
+  .mini img { width: 100%; height: 100%; object-fit: cover; }
+  .kopblok { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .kopblok .nr { font-size: clamp(26px, 8.5vw, 48px); font-weight: 900; font-variant-numeric: tabular-nums; }
+  .velden { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin-top: 10px; font-size: clamp(15px, 4.6vw, 24px); }
+  .velden dt { color: #bdbdbd; font-weight: 500; }
+  .velden dd { font-weight: 700; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .tijdlijn { list-style: none; font-size: clamp(14px, 4.2vw, 22px); }
+  .tijdlijn li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; padding: 4px 0; border-top: 1px solid #262626; }
+  .tijdlijn time { color: #bdbdbd; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tijdlijn li.geweigerd span { color: #ff5252; }
+  .paneel { border: 2px solid #444; border-radius: 8px; padding: 0 10px 4px; margin: 8px 0; }
+  .opname audio { display: block; width: 100%; margin: 6px 0; color-scheme: dark; }
+  .opname { color: #8a8a8a; font-size: 14px; font-weight: 500; }
+  .klok { font-variant-numeric: tabular-nums; }
+  .paneel details { margin: 6px 0; }
+  .paneel summary { color: #bdbdbd; font-weight: 700; font-size: clamp(14px, 4.2vw, 22px); padding: 10px 0; cursor: pointer; }
+  #groot { position: fixed; inset: 0; background: #000; z-index: 20; display: flex; align-items: center; justify-content: center; }
+  #groot img { max-width: 100%; max-height: 100%; }
+
+  /* Instellingen: wit volledig scherm, zoals Stockzoeker */
+  #dlg { position: fixed; inset: 0; background: #fff; color: #000; overflow: auto; padding: 10px 12px 32px; font-weight: 500; font-size: 16px; z-index: 10; }
+  #dlg h2 { font-size: 22px; font-weight: 900; margin-bottom: 8px; }
+  #dlg h3 { font-size: 16px; font-weight: 900; margin: 20px 0 4px; }
+  #dlg label { display: block; font-weight: 700; margin-top: 10px; }
+  #dlg input[type=text], #dlg input[type=number], #dlg textarea { width: 100%; font-size: 18px; padding: 8px; border: 2px solid #000; border-radius: 6px; background: #fff; color: #000; }
+  #dlg textarea { font: 13px/1.35 ui-monospace, Consolas, monospace; height: 9em; }
+  #dlg small { display: block; color: #444; margin-top: 2px; }
+  #dlg .rij2 { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #dlg .rij2 button { flex: 1 1 130px; min-height: 48px; border-radius: 8px; background: #000; color: #fff; font-weight: 900; font-size: 17px; padding: 4px 8px; }
+  #dlg .rij2 button.sec { background: #e0e0e0; color: #000; }
+  #dlg .rij2 button.rood { background: #d00000; color: #fff; }
+  #dlg .rij2 button:disabled { opacity: .45; }
+  #dlgmsg { margin-top: 10px; font-weight: 900; min-height: 1.3em; }
+  #dlgmsg.ok { color: #0a7a26; } #dlgmsg.bad { color: #c00000; }
+  #dlg :focus-visible { outline-color: #000; }
+  .uitleg.rood { color: #ff5252; }
+  /* Productdata (module B) */
+  mark { background: #ffd500; color: #000; border-radius: 2px; }
+  .rij.p { grid-template-columns: minmax(0, 1fr); }
+  .zoekveld { display: block; width: 100%; text-align: left; font-size: clamp(18px, 5.4vw, 28px); font-weight: 500; padding: 8px; margin: 4px 0 8px; background: #000; color: #8a8a8a; border: 2px solid #555; border-radius: 6px; }
+  .kopblok .nr.lang { font-size: clamp(20px, 6.5vw, 36px); overflow-wrap: anywhere; }
+  .velden dd.onb, .velden .was { color: #8a8a8a; font-weight: 500; }
+  .pdbalk { display: flex; align-items: center; gap: 8px; }
+  .pdbalk .uitleg { flex: 1 1 auto; }
+  .pdbalk .keuze { flex: 0 0 auto; padding: 0 16px; }
+  #bladvak { background: #fff; color: #000; margin: 8px 0; }
+  /* Reserve-afdruk: alleen het blad, op ware grootte. */
+  @media print {
+    body:has(#bladvak) > *:not(main), body:has(#bladvak) main > *:not(#bladvak) { display: none !important; }
+    body:has(#bladvak), body:has(#bladvak) main { display: block !important; overflow: visible !important; height: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; background: #fff !important; }
+    #bladvak { zoom: 1 !important; margin: 0 !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <button type="button" id="bStart">Start</button>
+  <div id="titel">TECHNIEK</div>
+  <div id="fresh" class="none" title="Tijdstip van de gegevens">—</div>
+</div>
+<button type="button" id="net">…</button>
+
+<main id="main"></main>
+
+<div id="foot">
+  <span id="versie"></span>
+  <button type="button" id="bWie" aria-label="Gebruiker wisselen">—</button>
+  <button type="button" id="gear" aria-label="Instellingen">⚙</button>
+</div>
+
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<div id="groot" hidden></div>
+
+<div id="dlg" hidden>
+  <h2>Instellingen van dit toestel</h2>
+  <label for="sKey">Sleutel</label>
+  <input type="text" id="sKey" maxlength="100" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <small>Dezelfde als APP_KEY in de Scripteigenschappen.</small>
+  <label for="sUrl">Adres van het Apps Script</label>
+  <input type="text" id="sUrl" maxlength="300" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <small>Eindigt op /exec.</small>
+  <label for="sToestel">Naam van dit toestel</label>
+  <input type="text" id="sToestel" maxlength="40" autocomplete="off" spellcheck="false">
+  <small>Staat in Log en Sessies, bv. "smartphone GV" of "tablet atelier".</small>
+  <label for="sMin">Vanzelf ophalen, elke … minuten</label>
+  <input type="number" id="sMin" min="1" max="1440" step="1">
+  <div class="rij2">
+    <button type="button" id="sSave">Bewaren</button>
+    <button type="button" id="sTest" class="sec">Test verbinding</button>
+    <button type="button" id="sClose" class="sec">Sluiten</button>
+  </div>
+  <div id="dlgmsg"></div>
+
+  <h3>Gegevens op dit toestel</h3>
+  <div id="sData"></div>
+  <div class="rij2">
+    <button type="button" id="sFetch" class="sec">Nu ophalen</button>
+    <button type="button" id="sClear" class="sec">Cache wissen</button>
+  </div>
+  <small>Cache wissen haalt de lijsten en de foto's die al op de server staan weg. Wat nog niet verzonden is, blijft.</small>
+
+  <h3>Nog niet verzonden of geweigerd</h3>
+  <textarea id="sQueue" readonly></textarea>
+  <div class="rij2">
+    <button type="button" id="sCopy" class="sec">Kopiëren</button>
+    <button type="button" id="sRetry" class="sec">Geweigerde opnieuw proberen</button>
+    <button type="button" id="sDropRej" class="sec">Geweigerde wissen</button>
+  </div>
+
+  <h3>Aanmelding</h3>
+  <div id="sWie"></div>
+  <div class="rij2"><button type="button" id="sAfmelden" class="rood">Afmelden op dit toestel</button></div>
+</div>
+
+<script src="technieklogic.js"></script>
+<script src="zoeklogic.js"></script>
+<script src="qrcode.js"></script>
+<script src="net.js"></script>
+<script src="opslag.js"></script>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

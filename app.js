@@ -1510,11 +1510,11 @@
     return box;
   }
   function toestandLabel(v) { return h('span.label' + (v.toestand === V.AFGEKEURD ? '.rood' : v.toestand === V.OPEN ? '' : '.groen'), v.toestand); }
-  function voorstelRij(v, extra) {
+  function voorstelRij(v, extra, nietGrijs) {
     var pr = vindProduct(v.sleutel), n = Object.keys(v.velden || {}).length, metaEl = h('span.meta');
     [toestandLabel(v), v.indiener, 'versie ' + v.versie, v.tijdstip ? tijdstip(v.tijdstip) : null, n + (n === 1 ? ' veld' : ' velden'),
       v.wacht ? h('span.label', 'wacht op verzending') : null, extra || null].forEach(function (x) { if (x) metaEl.appendChild(x instanceof Node ? x : h('span', { text: String(x) })); });
-    return h('button.rij.p' + (extra ? '.grijs' : ''), { type: 'button', onclick: function () { ga('v=' + v.id); } },
+    return h('button.rij.p' + (extra && !nietGrijs ? '.grijs' : ''), { type: 'button', onclick: function () { ga('v=' + v.id); } },
       h('span.wat', { text: pr ? pr.klant + ' · ' + pr.product : v.sleutel }), metaEl);
   }
   function productRij(r, terms) {
@@ -1719,14 +1719,14 @@
     return voorstelScherm(pr, v);
   };
 
-  /* Te beoordelen: alle open voorstellen (zoals het getal op de tegel); de eigen grijs. */
+  /* Te beoordelen: alle open voorstellen (zoals het getal op de tegel); de eigen met een label (ook die mag je zelf beoordelen). */
   SCHERMEN.beoordelen = function () {
     var g = gebruiker(), open = voorstellen().filter(function (v) { return v.toestand === V.OPEN; }).sort(function (a, b) { return (a.tijdstip || 0) - (b.tijdstip || 0); });
     main.appendChild(meldingEl());
     main.appendChild(pdBalk());
     main.appendChild(h('div.kop', 'Te beoordelen', h('span.n', String(open.length))));
     if (!open.length) main.appendChild(h('div.leeg', 'Geen open voorstellen.'));
-    open.forEach(function (v) { main.appendChild(voorstelRij(v, L.isEigenVoorstel(v, g) ? h('span.label', 'door jou ingediend') : inWachtrij(v) ? h('span.label.oranje', 'jouw beoordeling wacht') : null)); });
+    open.forEach(function (v) { var iw = inWachtrij(v); main.appendChild(voorstelRij(v, iw ? h('span.label.oranje', 'jouw beoordeling wacht') : L.isEigenVoorstel(v, g) ? h('span.label', 'door jou ingediend') : null, !iw)); });
     return 'Te beoordelen';
   };
 
@@ -1806,7 +1806,6 @@
 
     if (magBewerken(v, g)) main.appendChild(h('button.knop', { type: 'button', text: 'BEWERKEN', onclick: function () { ga('vb=' + v.id); } }));
     var kb = L.kanBeoordelen(v, g);
-    if (kb.code === 'vierogen') main.appendChild(h('p.uitleg', 'Door jou ingediend: iemand anders moet het beoordelen.'));
     var nd = nietDoor(v), iw = inWachtrij(v);
     if (nd) main.appendChild(nietDoorEl(nd));
     if (iw) {

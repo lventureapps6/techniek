@@ -867,12 +867,12 @@
     return { ok: true, item: n, inhoud: { versie: { oud: v ? v.versie : '', nieuw: n.versie }, sleutel: n.sleutel, velden: n.velden } };
   }
 
-  /** Mag deze gebruiker dit voorstel beoordelen? Open, het recht Reviewen, en niet het eigen voorstel (ook niet met Beheer). */
+  /** Mag deze gebruiker dit voorstel beoordelen? Open en het recht Reviewen. Ook het eigen voorstel (beslist door LVH 13-12-2026:
+      geen vier ogen bij productdata; wie het goedkeurde, staat in Reviewer en Log). */
   function kanBeoordelen(v, g) {
     if (!v) return nee('onbekend', 'Dit voorstel bestaat niet (meer).');
     if (!heeftRecht(g, 'Reviewen')) return nee('recht', 'Je mag geen voorstellen beoordelen.');
     if (v.toestand !== V.OPEN) return nee('toestand', 'Al beoordeeld: ' + v.toestand + (v.reviewer ? ' door ' + v.reviewer : '') + '.');
-    if (isEigenVoorstel(v, g)) return nee('vierogen', 'Je diende dit voorstel zelf in; iemand anders moet het beoordelen.');
     return { ok: true };
   }
 

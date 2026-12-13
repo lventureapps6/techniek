@@ -32,7 +32,7 @@
     instelling: 'Productdata is op de server nog niet ingesteld',
     onbekend: 'Bestaat niet (meer)',
     toestand: 'Al beoordeeld',
-    vierogen: 'Eigen voorstel: iemand anders moet het beoordelen',
+    vierogen: 'Eigen melding: iemand anders moet controleren',
     versie: 'Het voorstel is intussen bewerkt',
     conflict: 'Intussen gewijzigd in Technische data: er is niets geschreven'
   };

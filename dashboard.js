@@ -1127,7 +1127,7 @@
       h('button', { type: 'button', class: 'knop', onclick: function () { ga('productdata'); }, text: 'Filters wissen' }),
       // Leest Producten opnieuw (het script doet dat hoogstens één keer per minuut); anders elke 10 minuten vanzelf.
       h('button', { type: 'button', class: 'knop', style: 'margin-top:8px', text: 'Nu vernieuwen uit Producten', onclick: function () { if (!vrijLaten()) return; st.pd = { laden: true }; laadPd(true); teken(); } }),
-      h('p', { class: 'uitleg', text: 'Klik op een product om een voorstel in te dienen. Een tweede persoon keurt het goed in Voorstellen.' + (pd.van ? ' Productlijst van ' + klok(pd.van) + '.' : '') }));
+      h('p', { class: 'uitleg', text: 'Klik op een product om een voorstel in te dienen. Wie het recht Reviewen heeft, keurt het goed in Voorstellen (ook zijn eigen voorstel).' + (pd.van ? ' Productlijst van ' + klok(pd.van) + '.' : '') }));
     var zoekveld = h('input', { type: 'search', id: 'zoek', placeholder: 'Zoek op klant of product', value: q.zoek || '', 'aria-label': 'Zoeken',
       onkeydown: function (e) { if (e.key === 'Enter') zet('zoek', this.value.trim()); } });
     var thead = h('tr');
@@ -1186,7 +1186,7 @@
     if (!k.ok) { sec.appendChild(tabel); sec.appendChild(h('p', { class: 'uitleg', text: k.reden })); return sec; }
     var f = h('form', { class: 'formulier', novalidate: true }), meld = h('div', { class: 'melding', hidden: true });
     var knop = h('button', { type: 'submit', class: 'knop zwart', text: 'Voorstel indienen' });
-    f.appendChild(h('p', { class: 'uitleg', text: 'Pas in de kolom Nieuw alleen aan wat moet veranderen. Leegmaken = onbekend. Het voorstel gaat naar Voorstellen; goedkeuren doet een andere persoon.' }));
+    f.appendChild(h('p', { class: 'uitleg', text: 'Pas in de kolom Nieuw alleen aan wat moet veranderen. Leegmaken = onbekend. Het voorstel gaat naar Voorstellen; daar keurt een reviewer het goed (dat mag ook de indiener zelf).' }));
     f.appendChild(tabel);
     // Beheer: meteen toepassen, zonder voorstel en zonder tweede persoon; de reden komt in Log.
     var redenEl = beheerOk() ? h('textarea', { id: 'pd-reden', maxlength: 500, placeholder: 'verplicht bij Direct wijzigen' }) : null;
@@ -1228,7 +1228,7 @@
       return { soort: 'voorstel_ingediend', doel: N.nieuwId(), data: { sleutel: p.sleutel, velden: L.voorstelInzending(w, oud, st.pd.alle).velden } };
     }
     var verstuur = verzender({ knop: knop, meld: meld, vak: f, maak: maak, klaar: function () {
-      st.bericht = { id: 'pd:' + L.normKey(p.sleutel), tekst: 'Voorstel ingediend. Het staat nu in Voorstellen en wacht op goedkeuring door een andere persoon.' };
+      st.bericht = { id: 'pd:' + L.normKey(p.sleutel), tekst: 'Voorstel ingediend. Het staat nu in Voorstellen en wacht op goedkeuring.' };
       Array.prototype.forEach.call(f.querySelectorAll('input, textarea, select'), function (e) { e.dataset.begin = e.value; e.defaultValue = e.value; });   // niet als "niet bewaard" tellen
       st.pd = null; sync(true); teken();
     } });
@@ -1245,7 +1245,7 @@
     var tbody = h('tbody');
     open.forEach(function (v) {
       var eigen = L.isEigenVoorstel(v, gb);
-      tbody.appendChild(h('tr', { class: eigen ? 'eigen' : null, 'aria-selected': gekozen === v ? 'true' : 'false', onclick: function () { kies(v.id); } },
+      tbody.appendChild(h('tr', { 'aria-selected': gekozen === v ? 'true' : 'false', onclick: function () { kies(v.id); } },
         h('td', { class: 'besch', title: productNaam(v) }, h('div', { class: 'k2' }, h('b', { text: productNaam(v) }))),
         h('td', v.indiener, eigen ? h('div', { class: 'uitleg', text: 'door jou ingediend' }) : null), h('td', { text: klok(v.tijdstip) }),
         h('td', { class: 'num', text: v.versie }), h('td', { class: 'num', text: Object.keys(v.velden || {}).length })));

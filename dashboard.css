@@ -118,7 +118,7 @@ table.lijst { border-collapse: separate; border-spacing: 0; width: 100%; }
 .lijst td.besch .k2 { overflow: hidden; text-overflow: ellipsis; }
 .lijst td.besch { max-width: 0; width: 100%; min-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 /* Paneel open: Machine, Blokk. (dan in de urgentiecel), In toestand (staat in het paneel), Ouderdom, Einddatum, Blad, Afk. en Best. wijken; de beschrijving krijgt de ruimte. */
-.her.open:not(.bes) .lijst :is(th, td):is(:nth-child(3), :nth-child(6), :nth-child(9), :nth-child(10), :nth-child(11), :nth-child(12), :nth-child(13), :nth-child(14)) { display: none; }
+.her.open:not(.bes):not(.pdh) .lijst :is(th, td):is(:nth-child(3), :nth-child(6), :nth-child(9), :nth-child(10), :nth-child(11), :nth-child(12), :nth-child(13), :nth-child(14)) { display: none; }
 /* Bestellingen met paneel: Info, Aanvrager, Aangevraagd op en Besteld door/op wijken (ze staan in het paneel). */
 .bes.open .lijst :is(th, td):is(:nth-child(2), :nth-child(4), :nth-child(5), :nth-child(8)) { display: none; }
 .bes.open .lijst td.besch { min-width: 140px; }
@@ -229,7 +229,7 @@ td.inhoud { font-size: 13px; color: var(--tekst-2); max-width: 0; width: 40%; ov
 /* 1280–1599: het paneel blijft naast de tabel (SPEC 18); Wacht op staat dan alleen in het paneel. */
 @media (max-width: 1599px) {
   .her.open { grid-template-columns: 180px minmax(0, 1fr) 40%; }
-  .her.open:not(.bes) .lijst :is(th, td):nth-child(8) { display: none; }
+  .her.open:not(.bes):not(.pdh) .lijst :is(th, td):nth-child(8) { display: none; }
   .lijst td.besch { min-width: 120px; }
   .her.open .lijst td.besch .k2 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
   .her.open .lijst .inurg { display: block; width: max-content; margin: 2px 0 0; }
@@ -298,3 +298,5 @@ td.inhoud { font-size: 13px; color: var(--tekst-2); max-width: 0; width: 40%; ov
 .vstab .klein { font-size: 13px; font-weight: 700; }
 .vstab input, .vstab select, .vstab textarea { width: 100%; min-width: 120px; height: 30px; border: 1px solid var(--lijn-sterk); border-radius: var(--r); background: #fff; padding: 0 6px; }
 .vstab textarea { height: 60px; padding: 4px 6px; resize: vertical; }
+/* Productdata: een rij opent het paneel met het voorstel; met paneel blijven alle kolommen (.pdh). */
+.lijst.pd tbody tr { cursor: pointer; }

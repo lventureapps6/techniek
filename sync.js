@@ -365,14 +365,15 @@
       → { ok: true } of { ok: false, reden }. Loopt er al een lezing, dan dezelfde belofte, en daarna nog één: de lopende kan
       Voorstellen gelezen hebben vóór een sync of beoordeling die net klaar is. */
   var pdLees = null, pdNogEens = false;
-  function productdata() {
+  // nu: Ververs in Productdata; het script leest Producten dan opnieuw (hoogstens één keer per minuut, voor iedereen samen).
+  function productdata(nu) {
     if (pdLees) { pdNogEens = true; return pdLees; }
     var inst = opt.instellingen(), naam = opt.huidig(), s = sessieVan(naam);
     if (!inst.url || !inst.key) return Promise.resolve({ ok: false, reden: 'Niet ingesteld: open ⚙' });
     if (!s) return Promise.resolve({ ok: false, reden: N.foutTekst('sessie') });
     st.pdBezig = true; opt.opVerandering();
     // Ruime wachttijd: met een lege cache leest het script Producten (2 à 10 s, soms meer).
-    pdLees = N.postJson(inst.url, { key: inst.key, actie: 'productdata', gebruiker: naam, sessie: s.sessie }, 90000).then(function (r) {
+    pdLees = N.postJson(inst.url, { key: inst.key, actie: 'productdata', gebruiker: naam, sessie: s.sessie, vernieuw: nu === true }, 90000).then(function (r) {
       if (!r.ok) {
         if (r.error === 'sessie') return sessieWeg(naam).then(function () { return { ok: false, reden: N.foutTekst('sessie') }; });
         return { ok: false, reden: N.foutTekst(r.error).replace(/: nieuwe poging volgt$/, '') + (r.detail && r.error !== 'netwerk' ? ' (' + String(r.detail) + ')' : '') };

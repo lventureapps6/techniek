@@ -1069,8 +1069,8 @@
   /* ======================= Productdata en Voorstellen (module B, SPEC 18 punt 4 en 5) ======================= */
   var V = L.V, NETFOUT = /^(netwerk|antwoord|bezig|server|wacht)$/;
   /** De leesactie productdata (buiten sync): één keer per bezoek, opnieuw na ↻, na een beoordeling of als het getal Te beoordelen verandert. */
-  function laadPd() {
-    verzoek('productdata', {}).then(function (r) {
+  function laadPd(nu) {
+    verzoek('productdata', { vernieuw: nu === true }, 90000).then(function (r) {
       if (!r.ok) st.pd = { fout: r.error === 'instelling' ? 'module B is nog niet ingesteld: de scripteigenschap ' + (r.detail || '') + ' ontbreekt' : N.foutTekst(r.error) + (r.detail ? ' (' + r.detail + ')' : '') };
       else {
         var rijen = Z.prepare(r.producten || []), per = {};
@@ -1125,7 +1125,9 @@
       h('label', { for: 'flt-lijn', text: 'Lijn' }),
       keuze('flt-lijn', [['', 'Alle lijnen']].concat(lijnKeuzes), q.lijn || '', { onchange: function () { zet('lijn', this.value); } }),
       h('button', { type: 'button', class: 'knop', onclick: function () { ga('productdata'); }, text: 'Filters wissen' }),
-      h('p', { class: 'uitleg', text: 'Alleen lezen. Wijzigen gaat via een voorstel in de app.' + (pd.van ? ' Productlijst van ' + klok(pd.van) + '.' : '') }));
+      // Leest Producten opnieuw (het script doet dat hoogstens één keer per minuut); anders elke 10 minuten vanzelf.
+      h('button', { type: 'button', class: 'knop', style: 'margin-top:8px', text: 'Nu vernieuwen uit Producten', onclick: function () { if (!vrijLaten()) return; st.pd = { laden: true }; laadPd(true); teken(); } }),
+      h('p', { class: 'uitleg', text: 'Klik op een product om een voorstel in te dienen. Een tweede persoon keurt het goed in Voorstellen.' + (pd.van ? ' Productlijst van ' + klok(pd.van) + '.' : '') }));
     var zoekveld = h('input', { type: 'search', id: 'zoek', placeholder: 'Zoek op klant of product', value: q.zoek || '', 'aria-label': 'Zoeken',
       onkeydown: function (e) { if (e.key === 'Enter') zet('zoek', this.value.trim()); } });
     var thead = h('tr');
@@ -1137,8 +1139,10 @@
     });
     function merk(t) { return Z.highlight(t, zk.terms).map(function (s) { return s.m ? h('mark', { text: s.t }) : s.t; }); }
     var tbody = h('tbody');
+    var gekozen = q.p ? productVan(q.p) : null;
     lijst.forEach(function (r) {
-      tbody.appendChild(h('tr', { class: r.actief ? null : 'inactief' },
+      var aan = !!gekozen && L.normKey(gekozen.sleutel) === L.normKey(r.sleutel);
+      tbody.appendChild(h('tr', { class: r.actief ? null : 'inactief', 'aria-selected': aan ? 'true' : 'false', onclick: function () { if (vrijLaten()) ga('productdata', met(q, 'p', r.sleutel)); } },
         h('td', { class: 'vast0', title: r.klant }, merk(r.klant)), h('td', { class: 'vast1', title: r.product }, h('b', merk(r.product))),
         h('td', { text: Z.lijnTekst(r) }),
         h('td', !r.inProducten ? h('span', { class: 'lab oranje', text: 'niet meer in Producten' }) : r.actief ? 'Ja' : h('span', { class: 'lab', text: 'niet actief' })),
@@ -1152,8 +1156,86 @@
         h('span', { class: 'n', text: lijst.length + ' van ' + pd.rijen.length })),
       h('div', { class: 'scroll' }, h('table', { class: 'lijst pd', 'aria-label': 'Productdata' }, h('thead', thead), tbody),
         lijst.length ? null : h('p', { class: 'grens', text: 'Niets gevonden. Wis de zoekterm of kies een andere klant of lijn.' })));
-    werk.appendChild(h('div', { class: 'her' }, filters, vak));
+    werk.appendChild(h('div', { class: 'her pdh' + (q.p ? ' open' : '') }, filters, vak, q.p ? productPaneel(gekozen, q) : null));
+    var sel = tbody.querySelector('[aria-selected="true"]'); if (sel) sel.scrollIntoView({ block: 'nearest' });
   };
+  /** Rechts in Productdata: alle actieve velden met de waarde van nu en een invoer per veld; VOORSTEL INDIENEN stuurt
+      'voorstel_ingediend' via sync, zoals de app (zelfde regels, Log en vier ogen: goedkeuren gebeurt in Voorstellen). */
+  function productPaneel(p, q) {
+    var gb = g(), sluit = h('button', { type: 'button', class: 'knop sluit', text: 'Sluiten', onclick: function () { if (vrijLaten()) { var n = kopie(q); delete n.p; ga('productdata', n); } } });
+    if (!p) return h('section', { class: 'paneel' }, h('div', { class: 'pkop' }, h('span', { class: 'nr', text: q.p }), sluit),
+      h('div', { class: 'melding fout', role: 'alert', text: 'Dit product staat niet (meer) in de productlijst.' }));
+    var nu = p.waarden || {}, per = {}, inv = {};
+    st.pd.alle.forEach(function (f) { per[f.naam] = f; });
+    var open = st.pd.voorstellen.filter(function (v) { return v.toestand === V.OPEN && L.normKey(v.sleutel) === L.normKey(p.sleutel); });
+    var k = L.kanVoorstel('voorstel_ingediend', null, gb);
+    var tb = h('tbody');
+    st.pd.velden.forEach(function (f, i) {
+      var cel = k.ok ? (inv[f.naam] = vsInvoer(f, nu[f.naam], 'pv-' + i)) : '';
+      tb.appendChild(h('tr', h('th', { scope: 'row', text: f.naam }), h('td', { text: f.eenheid || '' }), h('td', { text: pdTekst(f, nu[f.naam]) || '–' }), k.ok ? h('td', cel) : null));
+    });
+    var tabel = h('table', { class: 'lijst compact vstab', 'aria-label': 'Velden van ' + p.product },
+      h('thead', h('tr', ['Veld', 'Eenheid', 'Nu'].concat(k.ok ? ['Nieuw'] : []).map(function (t) { return h('th', { scope: 'col', style: 'padding:8px', text: t }); }))), tb);
+    var sec = h('section', { class: 'paneel', 'aria-label': 'Product ' + p.klant + ' · ' + p.product },
+      h('div', { class: 'pkop' }, h('span', { class: 'nr', text: p.klant + ' · ' + p.product }),
+        h('span', { class: 'labs' }, p.actief ? null : h('span', { class: 'lab', text: 'niet actief' }), p.inProducten === false ? h('span', { class: 'lab oranje', text: 'niet meer in Producten' }) : null,
+          open.length ? h('span', { class: 'lab oranje', text: open.length === 1 ? '1 open voorstel' : open.length + ' open voorstellen' }) : null), sluit),
+      berichtEl('pd:' + L.normKey(p.sleutel)));
+    if (open.length) sec.appendChild(h('p', { class: 'uitleg', text: 'Open voorstel(len) van ' + open.map(function (v) { return v.indiener; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ') + '. ' +
+      (L.heeftRecht(gb, 'Reviewen') ? 'Beoordeel ze in de tab Voorstellen.' : 'Een reviewer beoordeelt ze.') }));
+    if (!k.ok) { sec.appendChild(tabel); sec.appendChild(h('p', { class: 'uitleg', text: k.reden })); return sec; }
+    var f = h('form', { class: 'formulier', novalidate: true }), meld = h('div', { class: 'melding', hidden: true });
+    var knop = h('button', { type: 'submit', class: 'knop zwart', text: 'Voorstel indienen' });
+    f.appendChild(h('p', { class: 'uitleg', text: 'Pas in de kolom Nieuw alleen aan wat moet veranderen. Leegmaken = onbekend. Het voorstel gaat naar Voorstellen; goedkeuren doet een andere persoon.' }));
+    f.appendChild(tabel);
+    // Beheer: meteen toepassen, zonder voorstel en zonder tweede persoon; de reden komt in Log.
+    var redenEl = beheerOk() ? h('textarea', { id: 'pd-reden', maxlength: 500, placeholder: 'verplicht bij Direct wijzigen' }) : null;
+    var direct = beheerOk() ? h('button', { type: 'button', class: 'knop rood', text: 'Direct wijzigen (Beheer)' }) : null;
+    if (redenEl) f.appendChild(veld('Reden (Beheer, voor Direct wijzigen)', redenEl));
+    f.appendChild(meld);
+    f.appendChild(h('div', { class: 'rij' }, knop, direct));
+    if (direct) direct.addEventListener('click', function () {
+      var m = maak();
+      function toon(t, soort) { meld.hidden = !t; meld.className = 'melding ' + (soort || 'fout'); meld.setAttribute('role', 'alert'); meld.textContent = t || ''; }
+      if (typeof m === 'string') { toon(m); return; }
+      var reden = redenEl.value.trim();
+      if (!reden) { toon('Geef de reden van de directe wijziging.'); redenEl.focus(); return; }
+      toon(''); direct.disabled = true; direct.textContent = 'Bezig…';
+      verzoek('product_wijzigen', { sleutel: p.sleutel, velden: m.data.velden, reden: reden }).then(function (r) {
+        direct.disabled = false; direct.textContent = 'Direct wijzigen (Beheer)';
+        if (r.ok) {
+          st.bericht = { id: 'pd:' + L.normKey(p.sleutel), tekst: r.dubbel ? 'Stond al zo: niets gewijzigd.' : 'Gewijzigd in Producten (en Technische data). De reden staat in Log.' };
+          Array.prototype.forEach.call(f.querySelectorAll('input, textarea, select'), function (e) { e.dataset.begin = e.value; e.defaultValue = e.value; });
+          st.pd = null; teken(); return;
+        }
+        if (r.error === 'sessie') return;
+        if (NETFOUT.test(r.error)) { toon(N.foutTekst(r.error).replace(/: nieuwe poging volgt$/, '') + '. Opnieuw proberen kan.', 'waarsch'); return; }
+        if (r.error === 'conflict') { toon((r.detail || 'Intussen gewijzigd.') + ' ' + (r.conflicten || []).map(function (c) { return c.veld + ': nu ' + (pdTekst(per[c.veld], c.nu) || '(leeg)'); }).join('; ') + '. Kies "Nu vernieuwen uit Producten" en probeer opnieuw.'); return; }
+        toon('Geweigerd: ' + (r.detail || N.foutTekst(r.error)));
+      });
+    });
+    function maak() {
+      var w = {}, oud = {}, n = 0;
+      for (var naam in inv) {
+        var el = inv[naam];
+        if (el.value === el.dataset.begin) continue;
+        var x = L.veldWaarde(per[naam], el.value);
+        if (!x.ok) return L.veldFout(per[naam]);
+        if (L.zelfdeWaarde(x.waarde, nu[naam])) continue;
+        w[naam] = x.waarde; oud[naam] = leeg(nu[naam]) ? '' : nu[naam]; n++;
+      }
+      if (!n) return 'Je wijzigde niets.';
+      return { soort: 'voorstel_ingediend', doel: N.nieuwId(), data: { sleutel: p.sleutel, velden: L.voorstelInzending(w, oud, st.pd.alle).velden } };
+    }
+    var verstuur = verzender({ knop: knop, meld: meld, vak: f, maak: maak, klaar: function () {
+      st.bericht = { id: 'pd:' + L.normKey(p.sleutel), tekst: 'Voorstel ingediend. Het staat nu in Voorstellen en wacht op goedkeuring door een andere persoon.' };
+      Array.prototype.forEach.call(f.querySelectorAll('input, textarea, select'), function (e) { e.dataset.begin = e.value; e.defaultValue = e.value; });   // niet als "niet bewaard" tellen
+      st.pd = null; sync(true); teken();
+    } });
+    f.addEventListener('submit', function (e) { e.preventDefault(); verstuur(); });
+    sec.appendChild(f);
+    return sec;
+  }
 
   SCHERM.voorstellen = function (werk, q) {
     if (!pdKlaar(werk)) return;

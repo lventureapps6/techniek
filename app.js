@@ -145,7 +145,7 @@
   function haalPd(forceer) {
     if (!forceer && Date.now() - pdGevraagd < 30000 && (pd() || {}).voor === wieNaam()) return;   // na een wissel van gebruiker altijd
     pdGevraagd = Date.now();
-    S.productdata();
+    S.productdata(!!forceer);
   }
 
   /* ---------------- Een handeling: lokaal nakijken, dan bestanden + gebeurtenis samen op schijf ---------------- */

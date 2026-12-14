@@ -16,7 +16,7 @@
    per toestel in ⚙.
    ====================================================================== */
 var CONFIG = {
-  APP_VERSION: "0.5.0",
+  APP_VERSION: "0.5.1",
   ENDPOINT_URL: "",            // web-app-adres van het Apps Script "Techniek" (eindigt op /exec)
   APP_KEY: "",                 // leeg laten; per toestel in ⚙
   REFRESH_MINUTES: 3,          // vanzelf ophalen terwijl de app open staat
@@ -156,6 +156,14 @@ var CONFIG = {
   .paneel summary { color: #bdbdbd; font-weight: 700; font-size: clamp(14px, 4.2vw, 22px); padding: 10px 0; cursor: pointer; }
   #groot { position: fixed; inset: 0; background: #000; z-index: 20; display: flex; align-items: center; justify-content: center; }
   #groot img { max-width: 100%; max-height: 100%; }
+  #groot .grootTekst { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; font-size: 18px; color: #fff; text-shadow: 0 0 4px #000; }
+  /* Tekenen op een nieuwe foto: één kleur, vrije lijn; Ongedaan maken en Bewaren onderaan, groot genoeg voor een handschoen. */
+  #teken { position: fixed; inset: 0; background: #000; z-index: 25; display: flex; flex-direction: column; }
+  #teken p { padding: 8px 10px; font-size: clamp(15px, 4.4vw, 22px); color: #bdbdbd; font-weight: 500; text-align: center; }
+  #teken .vlak { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  #teken canvas { max-width: 100%; max-height: 100%; touch-action: none; }
+  #teken .balk { display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  #teken .balk .knop { flex: 1 1 0; margin: 0; }
 
   /* Instellingen: wit volledig scherm, zoals Stockzoeker */
   #dlg { position: fixed; inset: 0; background: #fff; color: #000; overflow: auto; padding: 10px 12px 32px; font-weight: 500; font-size: 16px; z-index: 10; }
@@ -211,6 +219,7 @@ var CONFIG = {
 
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <div id="groot" hidden></div>
+<div id="teken" hidden></div>
 
 <div id="dlg" hidden>
   <h2>Instellingen van dit toestel</h2>

@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /*
  * Techniek – zoeken in de productlijst (module B).
  * Eigen kopie van stockzoeker/zoeklogic.js (niet gedeeld), zonder het palletdeel (B-INVENTARIS deel 4),
@@ -12,7 +12,7 @@
   if (root) root.ZoekLogic = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  var VERSIE = '0.5.0';
+  var VERSIE = '0.5.1';
 
   /* Tekst vergelijkbaar maken: kleine letters, accenten weg ("Délices" = "delices"), ´ en ’ een gewone apostrof, witruimte samen. */
   function fold(s) {

@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /*
  * Techniek – schermen van de smartphone-app (module A, C en B: productdata, voorstellen, beoordelen).
  * De app beslist niets: ze toont alleen knoppen die technieklogic.js toelaat, past een handeling
@@ -140,10 +140,14 @@
   // beoordeeld: wat deze reviewer net beoordeelde; de leesactie geeft hem alleen open en eigen voorstellen, het scherm toont toch de uitkomst.
   var beoordeeld = {};
   function vindVoorstel(id) { return voorstellen().filter(function (v) { return v.id === id; })[0] || beoordeeld[id] || null; }
-  // Lezen bij het openen van de module (hoogstens om de 30 s per gebruiker) en op Ververs (forceer); bij 'online' doet Sync het zelf.
-  var pdGevraagd = 0;
+  // Lezen bij het openen van de module (hoogstens om de 10 min per gebruiker: Producten wordt ook maar om de 10 min gelezen)
+  // en op Ververs (forceer); bij 'online' doet Sync het zelf. Ook binnen de 10 min als het getal Te beoordelen van sync niet
+  // klopt met de open voorstellen op het toestel: dan is er een voorstel bij of weg. Sinds 0.5.1 is een lezing zonder wijziging kort.
+  var pdGevraagd = 0, PD_MIN_MS = 10 * 60000;
   function haalPd(forceer) {
-    if (!forceer && Date.now() - pdGevraagd < 30000 && (pd() || {}).voor === wieNaam()) return;   // na een wissel van gebruiker altijd
+    var p = pd() || {}, g = gebruiker();
+    var anders = g && L.heeftRecht(g, 'Reviewen') && ((server() || {}).teBeoordelen || 0) !== (p.voorstellen || []).filter(function (v) { return v.toestand === L.V.OPEN; }).length;
+    if (!forceer && !anders && Date.now() - pdGevraagd < PD_MIN_MS && p.voor === wieNaam()) return;   // na een wissel van gebruiker altijd
     pdGevraagd = Date.now();
     S.productdata(!!forceer);
   }
@@ -187,11 +191,82 @@
     });
   }
   function neemFoto(doel) { if (fotoBezig) return; fotoDoel = doel; $('cam').value = ''; $('cam').click(); }
+
+  // Tekenen op een net genomen foto (vóór ze bewaard wordt): rode vrije lijn met de vinger, Ongedaan maken, Bewaren.
+  // Zonder tekening blijven de bestanden van de worker ongewijzigd (geen tweede JPEG-omzetting). Met tekening: één nieuwe
+  // JPEG op dezelfde grootte (FOTO_MAX) en een nieuw voorbeeld; het origineel wordt niet bewaard (beslissing LVH 14-12).
+  // Geheugen: één canvas van hoogstens FOTO_MAX × FOTO_MAX (±10 MB bij 1600 px); de lijnen zijn punten, Ongedaan maken tekent opnieuw.
+  // Terug (Android) = Bewaren met wat er getekend is: de foto gaat nooit verloren.
+  var TEKEN_KLEUR = '#ff1a1a';
+  function tekenOp(r) {
+    var box = $('teken'), url = URL.createObjectURL(r.blob), img = new Image();
+    return new Promise(function (klaar) {
+      img.onerror = function () { URL.revokeObjectURL(url); klaar(r); };   // niet te tonen: gewoon de foto bewaren
+      img.onload = function () {
+        var w = img.naturalWidth, hh = img.naturalHeight, cv = h('canvas', { width: w, height: hh }), cx = cv.getContext('2d');
+        var dikte = Math.max(5, Math.round(Math.max(w, hh) / 100)), lijnen = [], nu = null, af = false;
+        function stijl() { cx.strokeStyle = TEKEN_KLEUR; cx.fillStyle = TEKEN_KLEUR; cx.lineWidth = dikte; cx.lineCap = 'round'; cx.lineJoin = 'round'; }
+        function punt(p) { cx.beginPath(); cx.arc(p[0], p[1], dikte / 2, 0, 2 * Math.PI); cx.fill(); }
+        function lijn(l) { if (l.length === 1) { punt(l[0]); return; } cx.beginPath(); cx.moveTo(l[0][0], l[0][1]); for (var i = 1; i < l.length; i++) cx.lineTo(l[i][0], l[i][1]); cx.stroke(); }
+        function alles() { cx.drawImage(img, 0, 0); stijl(); lijnen.forEach(lijn); ongedaan.disabled = !lijnen.length; }
+        function pos(e) { var b = cv.getBoundingClientRect(); return [Math.round((e.clientX - b.left) * w / b.width), Math.round((e.clientY - b.top) * hh / b.height)]; }
+        cv.addEventListener('pointerdown', function (e) {
+          if (nu) return;   // één vinger tegelijk
+          e.preventDefault(); cv.setPointerCapture(e.pointerId);
+          nu = { id: e.pointerId, l: [pos(e)] }; lijnen.push(nu.l); stijl(); punt(nu.l[0]); ongedaan.disabled = false;
+        });
+        cv.addEventListener('pointermove', function (e) {
+          if (!nu || e.pointerId !== nu.id) return;
+          var p = pos(e), v = nu.l[nu.l.length - 1];
+          if (Math.abs(p[0] - v[0]) + Math.abs(p[1] - v[1]) < 2) return;
+          nu.l.push(p); cx.beginPath(); cx.moveTo(v[0], v[1]); cx.lineTo(p[0], p[1]); cx.stroke();
+        });
+        function los(e) { if (nu && e.pointerId === nu.id) nu = null; }
+        cv.addEventListener('pointerup', los); cv.addEventListener('pointercancel', los);
+        var ongedaan = h('button.knop.donker', { type: 'button', text: 'Ongedaan maken', disabled: true, onclick: function () { lijnen.pop(); alles(); } });
+        var bewaar = h('button.knop.groen', { type: 'button', text: 'Bewaren', onclick: function () { sluit(true); } });
+        function sluit(viaKnop) {
+          if (af) return; af = true;
+          window.removeEventListener('popstate', terug);
+          bewaar.disabled = ongedaan.disabled = true;
+          // Eerst de eigen stap uit de geschiedenis halen en wachten tot dat gebeurd is: daarna kan de app naar een ander scherm gaan
+          // (bv. nieuwe herstelling), en een late history.back() zou dat scherm weer verlaten.
+          if (viaKnop && history.state && history.state.teken) {
+            var een = false, verder = function () { if (een) return; een = true; window.removeEventListener('popstate', verder); verwerk(); };
+            window.addEventListener('popstate', verder); setTimeout(verder, 600); history.back();
+          } else verwerk();
+        }
+        function verwerk() {
+          var eind = function (x) { box.hidden = true; box.textContent = ''; URL.revokeObjectURL(url); cv.width = cv.height = 0; klaar(x); };
+          if (!lijnen.length) { eind(r); return; }
+          bewaar.textContent = 'Bewaren…';
+          // Voorbeeld uit dezelfde tekening, op MINI_MAX zoals de worker.
+          var f = Math.min(1, CONFIG.MINI_MAX / Math.max(w, hh)), mc = h('canvas', { width: Math.max(1, Math.round(w * f)), height: Math.max(1, Math.round(hh * f)) });
+          mc.getContext('2d').drawImage(cv, 0, 0, mc.width, mc.height);
+          var naarJpeg = function (c, q) { return new Promise(function (ok) { c.toBlob(function (b) { ok(b); }, 'image/jpeg', q); }); };
+          Promise.all([naarJpeg(cv, CONFIG.FOTO_Q), naarJpeg(mc, CONFIG.MINI_Q)]).then(function (b) {
+            mc.width = mc.height = 0;
+            eind(b[0] ? { blob: b[0], thumb: b[1] || r.thumb, w: w, h: hh } : r);   // omzetten mislukt: foto zonder tekening
+          }, function () { eind(r); });
+        }
+        function terug() { sluit(false); }
+        box.textContent = '';
+        box.appendChild(h('p', 'Teken met je vinger om iets aan te duiden. Niets tekenen mag ook.'));
+        box.appendChild(h('div.vlak', cv));
+        box.appendChild(h('div.balk', ongedaan, bewaar));
+        alles(); box.hidden = false;
+        history.pushState({ teken: 1 }, '', location.href);
+        window.addEventListener('popstate', terug);
+      };
+      img.src = url;
+    });
+  }
   $('cam').addEventListener('change', function () {
     var f = this.files && this.files[0], doel = fotoDoel; fotoDoel = null;
     if (!f || !doel) return;
     fotoBezig = true; zetMelding('Foto verwerken…', '');
-    verklein(f).then(function (r) {
+    verklein(f).then(tekenOp).then(function (r) {
+      zetMelding('Foto bewaren…', '');
       var rec = { id: N.nieuwId(), doel: doel.id, soort: doel.soort, blob: r.blob, thumb: r.thumb, toestand: 'te-uploaden', gebruiker: wieNaam(), ts: Date.now() };
       // Foto bij een formulier (resultaat, nieuwe bestelling): meteen op schijf als ontwerp, pas dan 'klaar'. Het formulier mag verloren gaan, de foto niet.
       if (doel.ontwerp) { rec.toestand = 'ontwerp'; return O.zetOntwerp(rec).then(function () { melding = null; doel.klaar(rec); }); }
@@ -208,19 +283,28 @@
   var urls = {};
   function blobUrl(key, blob) { if (!urls[key]) urls[key] = URL.createObjectURL(blob); return urls[key]; }
   var SOORT_VELD = { foto1: 'foto1', foto2: 'foto2', resultaat: 'fotoResultaat', bestelfoto: 'foto' };
-  // Vult elk element met data-doel en data-soort: eerst wat op het toestel staat, anders (groot) via 'bestand'.
-  // Ophalen per doel|soort|bestand: elke tekening (start, sync, vangnet) zou anders dezelfde foto opnieuw vragen.
+  // Vult elk element met data-doel en data-soort: eerst wat op het toestel staat, anders via 'bestand'.
+  // Een foto komt eerst klein (voorbeeld van ±240 px, enkele kB); de grote pas na een tik (of voor het blad). Een opname altijd volledig.
+  // Ophalen per doel|soort|bestand|grootte: elke tekening (start, sync, vangnet) zou anders dezelfde foto opnieuw vragen.
   var ophalen = {}, mislukt = {};
-  function haalFoto(doel, soort, drive) {
-    var k = doel + '|' + soort + '|' + drive;
+  function haalFoto(doel, soort, drive, groot) {
+    groot = groot || soort === 'opname';
+    var k = doel + '|' + soort + '|' + drive + '|' + (groot ? 'g' : 'k');
     if (ophalen[k]) return ophalen[k];
     if (mislukt[k] > Date.now() - 30000) return Promise.resolve(null);   // bv. 'wacht': niet bij elke tekening opnieuw
-    var i = instellingen(), s = S.sessieVan(wieNaam());
-    ophalen[k] = N.postJson(i.url, { key: i.key, actie: 'bestand', gebruiker: wieNaam(), sessie: s.sessie, doel: doel, soort: soort }, 60000).then(function (r) {
+    var i = instellingen(), s = S.sessieVan(wieNaam()), id = 'opg-' + drive;
+    var body = { key: i.key, actie: 'bestand', gebruiker: wieNaam(), sessie: s.sessie, doel: doel, soort: soort };
+    if (!groot) body.mini = true;
+    ophalen[k] = N.postJson(i.url, body, 60000).then(function (r) {
       if (!r.ok) return null;
-      // ID per bestand op de server: een nieuwe foto in dezelfde cel krijgt een eigen record en een eigen blob-URL.
-      var nieuw = { id: 'opg-' + drive, doel: doel, soort: soort, blob: N.uitBase64(r.data, r.mime), toestand: 'opgehaald', bestand: drive, ts: Date.now() };
-      return O.zetBestand(nieuw).then(function () { ruimOp(); return nieuw; });
+      var b = N.uitBase64(r.data, r.mime);
+      return O.bestand(id).catch(function () { return null; }).then(function (oud) {
+        // ID per bestand op de server: een nieuwe foto in dezelfde cel krijgt een eigen record en een eigen blob-URL.
+        // Klein antwoord (r.mini): alleen thumb. Groot: blob, met de thumb die er al was. Een oud script kent mini niet en stuurt groot.
+        var nieuw = { id: id, doel: doel, soort: soort, toestand: 'opgehaald', bestand: drive, ts: Date.now() };
+        if (r.mini) nieuw.thumb = b; else { nieuw.blob = b; if (oud && oud.thumb) nieuw.thumb = oud.thumb; }
+        return O.zetBestand(nieuw).then(function () { ruimOp(); return nieuw; });
+      });
     }).catch(function () { return null; }).then(function (rec) {
       delete ophalen[k]; if (!rec) mislukt[k] = Date.now();
       return rec;
@@ -264,11 +348,20 @@
       if (audioUrl.id !== rec.id) { if (audioUrl.u) URL.revokeObjectURL(audioUrl.u); audioUrl = { id: rec.id, u: URL.createObjectURL(rec.blob) }; }
       el.appendChild(h('audio', { controls: true, preload: 'metadata', src: audioUrl.u }));
     } else {
-      var b = klein ? (rec.thumb || rec.blob) : (rec.blob || rec.thumb), u = blobUrl(rec.id + (klein ? 'k' : 'g'), b);
+      // Sleutel 'g' alleen voor de grote blob: een record dat later groot wordt, krijgt zo een nieuwe URL.
+      var groot = !klein && rec.blob, b = groot ? rec.blob : (rec.thumb || rec.blob), u = blobUrl(rec.id + (groot ? 'g' : 'k'), b);
       el.appendChild(h('img', { src: u, alt: '' }));
       if (!klein) {
         if (el.getAttribute('data-label')) el.appendChild(h('span.soort', { text: el.getAttribute('data-label') }));
-        el.onclick = function () { toonGroot(blobUrl(rec.id + 'g', rec.blob || rec.thumb)); };
+        el.onclick = function () {
+          if (rec.blob) { toonGroot(blobUrl(rec.id + 'g', rec.blob)); return; }
+          // Alleen het voorbeeld op het toestel: dat meteen tonen (wazig), de grote foto ophalen en erover zetten.
+          var img = toonGroot(u, 'grote foto ophalen…');
+          haalFoto(rec.doel, rec.soort, rec.bestand, true).then(function (r) {
+            if (r && r.blob) { rec = r; if (img.isConnected) { img.src = blobUrl(r.id + 'g', r.blob); zetGrootTekst(''); } }
+            else if (img.isConnected) zetGrootTekst('grote foto niet opgehaald (geen verbinding?)');
+          });
+        };
       }
     }
     if (!klein && (rec.toestand === 'geüpload' || rec.toestand === 'opgehaald')) {
@@ -278,10 +371,13 @@
     }
   }
   // De vergrote foto is een eigen stap in de geschiedenis (zelfde adres): Terug sluit ze, zonder hashchange.
-  function toonGroot(src) {
-    var g = $('groot'); g.textContent = ''; g.appendChild(h('img', { src: src, alt: 'Foto groot' })); g.hidden = false;
+  function toonGroot(src, tekst) {
+    var g = $('groot'), img = h('img', { src: src, alt: 'Foto groot' });
+    g.textContent = ''; g.appendChild(img); g.appendChild(h('span.grootTekst', { text: tekst || '', hidden: !tekst })); g.hidden = false;
     history.pushState({ groot: 1 }, '', location.href);
+    return img;
   }
+  function zetGrootTekst(t) { var e = $('groot').querySelector('.grootTekst'); if (e) { e.textContent = t; e.hidden = !t; } }
   $('groot').addEventListener('click', function () { if (history.state && history.state.groot) history.back(); else this.hidden = true; });
   window.addEventListener('popstate', function () { if (!(history.state && history.state.groot)) $('groot').hidden = true; });
   function fotoVak(item, soort, label) {
@@ -1132,7 +1228,7 @@
         var drive = it[soort];
         if (!drive) return null;
         var rec = recs.filter(function (r) { return r.soort === soort && r.blob && (r.bestand === drive || r.toestand === 'te-uploaden'); })[0];
-        return (rec ? Promise.resolve(rec) : haalFoto(it.id, soort, drive)).then(function (r) {
+        return (rec ? Promise.resolve(rec) : haalFoto(it.id, soort, drive, true)).then(function (r) {
           if (!r || !r.blob) return null;
           var src = blobUrl(r.id + 'g', r.blob);
           return new Promise(function (ok) { var im = new Image(); im.onload = function () { ok({ src: src, w: im.naturalWidth, h: im.naturalHeight }); }; im.onerror = function () { ok(null); }; im.src = src; });

@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /*
  * Techniek – wachtrijen en ophalen.
  * Eén aanroep 'sync' verzendt de gebeurtenissen (in volgorde, per gebruiker, hoogstens 50) én haalt de toestand op.
@@ -201,9 +201,13 @@
     st.upNr = Math.max(1, st.upTot - lijst.length + 1); st.bezig = 'bestand'; opt.opVerandering();
     return O.bestand(b.id).then(function (rec) {
       if (!rec || !rec.blob) return false;
-      return N.naarBase64(rec.blob).then(function (data) {
+      // Bij een foto gaat ook de kleine versie (thumb) mee: andere toestellen tonen die eerst (snel), de grote pas na een tik.
+      var mini = b.soort !== 'opname' && rec.thumb ? N.naarBase64(rec.thumb).catch(function () { return ''; }) : Promise.resolve('');
+      return Promise.all([N.naarBase64(rec.blob), mini]).then(function (d) {
         opnameOnderweg = b.soort === 'opname';
-        return N.postJson(inst.url, { key: inst.key, actie: 'upload', gebruiker: b.gebruiker, sessie: s.sessie, id: b.id, doel: b.doel, soort: b.soort, mime: b.soort === 'opname' ? String(rec.mime || rec.blob.type).split(';')[0] : 'image/jpeg', data: data }, 120000);
+        var body = { key: inst.key, actie: 'upload', gebruiker: b.gebruiker, sessie: s.sessie, id: b.id, doel: b.doel, soort: b.soort, mime: b.soort === 'opname' ? String(rec.mime || rec.blob.type).split(';')[0] : 'image/jpeg', data: d[0] };
+        if (d[1] && d[1].length <= 200 * 1024) body.mini = d[1];
+        return N.postJson(inst.url, body, 120000);
       }).then(function (r) {
         opnameOnderweg = false;
         if (!r.ok) {
@@ -364,7 +368,7 @@
       huidige gebruiker, op schijf in meta 'productdata'. Een fout zet sync niet in de wacht (module A gaat door).
       → { ok: true } of { ok: false, reden }. Loopt er al een lezing, dan dezelfde belofte, en daarna nog één: de lopende kan
       Voorstellen gelezen hebben vóór een sync of beoordeling die net klaar is. */
-  var pdLees = null, pdNogEens = false;
+  var pdLees = null, pdNogEens = false, PD_VOL_MS = 60 * 60000;
   // nu: Ververs in Productdata; het script leest Producten dan opnieuw (hoogstens één keer per minuut, voor iedereen samen).
   function productdata(nu) {
     if (pdLees) { pdNogEens = true; return pdLees; }
@@ -372,13 +376,19 @@
     if (!inst.url || !inst.key) return Promise.resolve({ ok: false, reden: 'Niet ingesteld: open ⚙' });
     if (!s) return Promise.resolve({ ok: false, reden: N.foutTekst('sessie') });
     st.pdBezig = true; opt.opVerandering();
+    // De versie van wat op het toestel staat (0.5.1): is er niets gewijzigd, dan antwoordt het script kort, zonder Sheets te openen.
+    // Niet bij Ververs, niet voor een andere gebruiker en niet als de laatste volle lezing ouder is dan PD_VOL_MS: een wijziging met
+    // de hand in Velden of Technische data verandert de versie niet.
+    var oud = snap.meta.productdata, versie = nu !== true && oud && oud.voor === naam && oud.versie && Date.now() - (oud.volledig || 0) < PD_VOL_MS ? oud.versie : undefined;
     // Ruime wachttijd: met een lege cache leest het script Producten (2 à 10 s, soms meer).
-    pdLees = N.postJson(inst.url, { key: inst.key, actie: 'productdata', gebruiker: naam, sessie: s.sessie, vernieuw: nu === true }, 90000).then(function (r) {
+    pdLees = N.postJson(inst.url, { key: inst.key, actie: 'productdata', gebruiker: naam, sessie: s.sessie, vernieuw: nu === true, versie: versie }, 90000).then(function (r) {
       if (!r.ok) {
         if (r.error === 'sessie') return sessieWeg(naam).then(function () { return { ok: false, reden: N.foutTekst('sessie') }; });
         return { ok: false, reden: N.foutTekst(r.error).replace(/: nieuwe poging volgt$/, '') + (r.detail && r.error !== 'netwerk' ? ' (' + String(r.detail) + ')' : '') };
       }
-      var pd = { opgehaald: Date.now(), voor: naam, productenVan: r.productenVan || 0, velden: r.velden || [], producten: r.producten || [], voorstellen: r.voorstellen || [] };
+      var pd = r.ongewijzigd && oud && versie
+        ? Object.assign({}, oud, { opgehaald: Date.now(), productenVan: r.productenVan || oud.productenVan })
+        : { opgehaald: Date.now(), volledig: Date.now(), versie: r.versie || '', voor: naam, productenVan: r.productenVan || 0, velden: r.velden || [], producten: r.producten || [], voorstellen: r.voorstellen || [] };
       return O.zetMeta('productdata', pd).then(function () { return gewijzigd(true); }).then(function () { return { ok: true }; });
     }).catch(function (e) { return { ok: false, reden: 'Opslaan op het toestel mislukt: ' + (e && e.message || e) }; }).then(function (u) {
       pdLees = null; st.pdBezig = false; st.pdFout = u.ok ? '' : u.reden; opt.opVerandering();

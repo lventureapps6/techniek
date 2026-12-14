@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /* Techniek – verbinding met het Apps Script: postJson, foutteksten, eigen ID's. */
 (function () {
   'use strict';
@@ -69,5 +69,5 @@
   var OPNAME_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
   function opnameType(kan) { for (var i = 0; i < OPNAME_TYPES.length; i++) { try { if (kan(OPNAME_TYPES[i])) return OPNAME_TYPES[i]; } catch (e) {} } return ''; }
 
-  window.Net = { VERSIE: '0.5.0', opnameType: opnameType, postJson: postJson, foutTekst: foutTekst, nieuwId: nieuwId, willekeurig: willekeurig, pinControle: pinControle, naarBase64: naarBase64, uitBase64: uitBase64 };
+  window.Net = { VERSIE: '0.5.1', opnameType: opnameType, postJson: postJson, foutTekst: foutTekst, nieuwId: nieuwId, willekeurig: willekeurig, pinControle: pinControle, naarBase64: naarBase64, uitBase64: uitBase64 };
 })();

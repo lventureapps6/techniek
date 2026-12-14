@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /* Techniek – foto verkleinen buiten de hoofddraad: die wordt na de camera geremd (proef a, v0.2).
    In: { file, max, q, thumb, tq }. Uit: { ok, blob, thumb, w, h } of { ok:false, error }. */
 'use strict';

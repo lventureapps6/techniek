@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /*
  * Techniek – service worker (zoals Palletscan). Eén worker = één versie = één cache 'techniek-v' + VERSIE.
  * Installeren haalt alle bestanden samen op en bewaart ze alleen als ze ALLEMAAL binnen zijn en elk de verwachte
@@ -10,7 +10,7 @@
  * Bewust geen skipWaiting: overnemen terwijl er nog een venster openstaat, gaf in de proef een oud document zonder
  * zijn cache (half bijgewerkt). Het dashboard (dashboard.html) en verzendingen naar het script gaan nooit via deze worker.
  */
-var VERSIE = '0.5.0';
+var VERSIE = '0.5.1';
 var CACHE = 'techniek-v' + VERSIE;
 // technieklogic.js draagt de versie van de regels (gelijk met de kopie in Code.gs), niet die van de app. zoeklogic.js volgt de app (het dashboard vergelijkt het met APP_VERSION).
 var EIGEN_VERSIE = { './technieklogic.js': '0.5.0', './qrcode.js': '1.4.4' };   // qrcode.js: qrcode-generator, MIT

@@ -1,9 +1,9 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /* Techniek – dashboard voor het bureau (SPEC deel 18 en 20). Opbouw en uiterlijk: proef/dashboard-mock.html.
  * Alles in het geheugen; handelingen gaan zonder wachtrij als één gebeurtenis via sync (contract A2 §5). */
 (function () {
   'use strict';
-  var VERSIE = '0.5.0';
+  var VERSIE = '0.5.1';
   var L = window.TechniekLogic, N = window.Net, Z = window.ZoekLogic, C = window.CONFIG, T = L.T, B = L.B, URG = L.URGENTIES;
   var DAG = 86400000, UUR = 3600000, SLEUTEL = 'techniek.dashboard';
   var NIET_GEDRUKT = ['wacht op pdf', "wacht op foto's", 'wacht'];
@@ -644,23 +644,43 @@
   }
 
   /* ---------------- Detailpaneel ---------------- */
-  function foto(it, soort, drive) {
-    var k = it.id + '|' + soort + '|' + drive, fig = h('figure', { tabindex: 0 }, h('div', { class: 'leeg', text: 'foto laden…' }), h('figcaption', { text: (soort === 'resultaat' ? 'Resultaat' : soort === 'bestelfoto' ? 'Foto' : 'Foto ' + soort.slice(-1)) + ' · klik = volledig scherm' }));
-    function zet(url) {
-      fig.replaceChild(url ? h('img', { src: url, alt: soort }) : h('div', { class: 'leeg', text: 'foto niet geladen' }), fig.firstChild);
-      if (url) { fig.onclick = function () { groot(url); }; fig.onkeydown = function (e) { if (e.key === 'Enter') groot(url); }; }
-    }
-    if (st.fotos[k] !== undefined) zet(st.fotos[k]);
-    else verzoek('bestand', { doel: it.id, soort: soort }, 60000).then(function (r) {
+  // Foto's: eerst het voorbeeld (±240 px, enkele kB), de volledige foto pas bij een klik. Pas na 0,3 s ophalen en alleen als het
+  // vak dan nog in beeld staat: snel door de lijst klikken stuurt zo geen reeks grote verzoeken. Eén verzoek per foto tegelijk.
+  var FOTO_WACHT_MS = 300, fotoBezig = {};
+  function haalBestand(k, velden) {
+    if (fotoBezig[k]) return fotoBezig[k];
+    fotoBezig[k] = verzoek('bestand', velden, 60000).then(function (r) {
+      delete fotoBezig[k];
       var url = r.ok ? URL.createObjectURL(N.uitBase64(r.data, r.mime)) : null;
       // Tijdelijke fout: niet bewaren, zodat een volgende tekening het opnieuw probeert.
       if (r.ok || !/^(netwerk|antwoord|bezig|server|wacht|sessie)$/.test(r.error)) st.fotos[k] = url;
-      zet(url);
+      // Een oud script kent 'mini' niet en stuurt meteen de volledige foto: die geldt dan ook als groot.
+      if (r.ok && velden.mini && r.mini !== true) st.fotos[k.replace(/\|k$/, '|g')] = url;
+      return url;
     });
+    return fotoBezig[k];
+  }
+  function grootTekst(img, t) { var e = img.parentNode && img.parentNode.querySelector('.groot-tekst'); if (e) { e.textContent = t; e.hidden = !t; } }
+  function laterAlsZichtbaar(el, f) { setTimeout(function () { if (el.isConnected) f(); }, FOTO_WACHT_MS); }
+  function foto(it, soort, drive) {
+    var k = it.id + '|' + soort + '|' + drive, kk = k + '|k', kg = k + '|g', fig = h('figure', { tabindex: 0 }, h('div', { class: 'leeg', text: 'foto laden…' }), h('figcaption', { text: (soort === 'resultaat' ? 'Resultaat' : soort === 'bestelfoto' ? 'Foto' : 'Foto ' + soort.slice(-1)) + ' · klik = volledig scherm' }));
+    function open() {
+      if (st.fotos[kg]) { groot(st.fotos[kg]); return; }
+      var img = groot(st.fotos[kk], 'volledige foto laden…');
+      haalBestand(kg, { doel: it.id, soort: soort }).then(function (url) {
+        if (!img.isConnected) return;
+        if (url) { img.src = url; grootTekst(img, ''); } else grootTekst(img, 'volledige foto niet geladen');
+      });
+    }
+    function zet(url) {
+      fig.replaceChild(url ? h('img', { src: url, alt: soort }) : h('div', { class: 'leeg', text: 'foto niet geladen' }), fig.firstChild);
+      if (url) { fig.onclick = open; fig.onkeydown = function (e) { if (e.key === 'Enter') open(); }; }
+    }
+    var al = st.fotos[kg] !== undefined && st.fotos[kg] ? kg : kk;
+    if (st.fotos[al] !== undefined) zet(st.fotos[al]);
+    else laterAlsZichtbaar(fig, function () { haalBestand(kk, { doel: it.id, soort: soort, mini: true }).then(function (url) { if (fig.isConnected) zet(url); }); });
     return fig;
   }
-  var SPRAAK = { wacht: 'nog niet omgezet', grens: 'nog niet omgezet (maandgrens)', mislukt: 'omzetten mislukt', klaar: 'omgezet' };
-  /** De opname (afspelen via 'bestand', bewaard zoals de foto's), de toestand van de omzetting en de ruwe transcriptie. */
   function opname(x) {
     var tt = x.transcriptieToestand, uit = uitReden(), k = x.id + '|opname|' + x.spraak, knop = null, meld = h('div', { class: 'melding fout', role: 'alert', hidden: true });
     var speler = x.spraak ? h('span', { class: 'uitleg', text: 'opname laden…' }) : null;
@@ -684,12 +704,7 @@
       x.transcriptie ? h('span', { class: 'breed', text: 'Transcriptie: "' + x.transcriptie + '"' }) : null, meld);
     if (!speler) return vak;
     if (st.fotos[k] !== undefined) zet(st.fotos[k]);
-    else verzoek('bestand', { doel: x.id, soort: 'opname' }, 60000).then(function (r) {
-      var url = r.ok ? URL.createObjectURL(N.uitBase64(r.data, r.mime)) : null;
-      // Tijdelijke fout: niet bewaren, zodat een volgende tekening het opnieuw probeert.
-      if (r.ok || !/^(netwerk|antwoord|bezig|server|wacht|sessie)$/.test(r.error)) st.fotos[k] = url;
-      zet(url);
-    });
+    else laterAlsZichtbaar(vak, function () { haalBestand(k, { doel: x.id, soort: 'opname' }).then(function (url) { if (speler.isConnected) zet(url); }); });
     return vak;
   }
   /** Tekst met elke [onduidelijk…] van het taalmodel als opvallend label (textContent, nooit HTML). */
@@ -700,12 +715,13 @@
     u.push(s.slice(i));
     return u.filter(function (t) { return t !== ''; });
   }
-  function groot(url) {
-    var d = h('div', { class: 'groot-foto', role: 'dialog', 'aria-label': 'Foto groot', tabindex: 0 }, h('img', { src: url, alt: 'foto' }));
+  function groot(url, tekst) {
+    var img = h('img', { src: url, alt: 'foto' }), d = h('div', { class: 'groot-foto', role: 'dialog', 'aria-label': 'Foto groot', tabindex: 0 }, img, h('span', { class: 'groot-tekst', text: tekst || '', hidden: !tekst }));
     function weg() { d.remove(); document.removeEventListener('keydown', esc, true); }
     function esc(e) { if (e.key === 'Escape') { e.stopPropagation(); weg(); } }
     d.addEventListener('click', weg); document.addEventListener('keydown', esc, true);
     document.body.appendChild(d); d.focus();
+    return img;
   }
   function velden(x) {
     var v = [['Lijn', x.lijn || '—'], ['Machine', x.machine || '—'], ['Urgentie', x.urgentie], ['Blokkerend', x.blokkerend === true ? 'ja' : 'nee'],

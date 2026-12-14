@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.5.1 */
 /*
  * Techniek – opslag op het toestel (IndexedDB "techniek").
  * Elke schrijfbewerking is pas klaar als ze op schijf staat (durability strict); pas dan bevestigt het scherm.

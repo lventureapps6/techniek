@@ -681,6 +681,8 @@
     else laterAlsZichtbaar(fig, function () { haalBestand(kk, { doel: it.id, soort: soort, mini: true }).then(function (url) { if (fig.isConnected) zet(url); }); });
     return fig;
   }
+  var SPRAAK = { wacht: 'nog niet omgezet', grens: 'nog niet omgezet (maandgrens)', mislukt: 'omzetten mislukt', klaar: 'omgezet' };
+  /** De opname (afspelen via 'bestand', bewaard zoals de foto's), de toestand van de omzetting en de ruwe transcriptie. */
   function opname(x) {
     var tt = x.transcriptieToestand, uit = uitReden(), k = x.id + '|opname|' + x.spraak, knop = null, meld = h('div', { class: 'melding fout', role: 'alert', hidden: true });
     var speler = x.spraak ? h('span', { class: 'uitleg', text: 'opname laden…' }) : null;

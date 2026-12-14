@@ -1,4 +1,4 @@
-/* VERSIE 0.5.1 */
+/* VERSIE 0.5.2 */
 /*
  * Techniek – wachtrijen en ophalen.
  * Eén aanroep 'sync' verzendt de gebeurtenissen (in volgorde, per gebruiker, hoogstens 50) én haalt de toestand op.

@@ -1,4 +1,4 @@
-/* VERSIE 0.5.1 */
+/* VERSIE 0.5.2 */
 /*
  * Techniek – schermen van de smartphone-app (module A, C en B: productdata, voorstellen, beoordelen).
  * De app beslist niets: ze toont alleen knoppen die technieklogic.js toelaat, past een handeling
@@ -277,7 +277,7 @@
       }
       return O.zetBestand(rec).then(function () { return S.gewijzigd(true); }).then(function () { melding = null; S.flush(); render(); });
     }).catch(function (e) { zetMelding('Foto niet bewaard: ' + (e && e.message || e) + '. Neem ze opnieuw.', 'bad'); })
-      .then(function () { fotoBezig = false; });
+      .then(function () { fotoBezig = false; herlaadAlsKlaar(); });
   });
 
   var urls = {};
@@ -437,7 +437,7 @@
       opn = null; zetMelding('Opname bewaard (' + mmss(Date.now() - x.t0) + '). Ze wordt verzonden en omgezet in tekst.', 'ok');
       return S.gewijzigd(true).then(function () { S.flush(); });
     }, function (e) { opn = null; zetMelding('Opname niet bewaard: ' + (e && e.message || e) + '. Neem ze opnieuw op.', 'bad'); })
-      .then(herteken, herteken);
+      .then(herteken, herteken).then(herlaadAlsKlaar);
   }
   function speelt() { return Array.prototype.some.call(main.querySelectorAll('audio'), function (a) { return !a.paused; }); }
 
@@ -517,6 +517,7 @@
     else if (gw || wachtOp.length) { tekst = delen.join(' · ') + (gw ? ': zie ⚙' : ''); slecht = true; }
     else if (offline) { tekst = 'Geen verbinding' + (delen.length ? ' · ' + delen.join(' · ') : '') + (s ? ' · bijgewerkt ' + moment(opg) : ''); slecht = true; }
     else tekst = (delen.length ? delen.join(' · ') : 'Alles verzonden') + (s ? ' · bijgewerkt ' + moment(opg) : '');
+    if (swReg && swReg.waiting) tekst = 'Nieuwe versie: ⚙ > Bijwerken · ' + tekst;
     $('net').textContent = tekst; $('net').classList.toggle('bad', slecht || lw > 0);
     $('versie').textContent = 'v' + CONFIG.APP_VERSION;
     var g = gebruiker();
@@ -1964,12 +1965,78 @@
 
   /* ---------------- ⚙ ---------------- */
   function dlgMsg(t, c) { $('dlgmsg').textContent = t; $('dlgmsg').className = c || ''; }
+  /* ---------------- Nieuwe versie: zoeken en bijwerken (sinds 0.5.2) ---------------- */
+  // De service worker installeert een nieuwe versie op de achtergrond en laat ze wachten (sw.js). ⚙ toont dat en
+  // Bijwerken laat ze overnemen. Instellingen (localStorage) en gegevens (IndexedDB) worden daarbij niet aangeraakt.
+  var swReg = null, swNieuw = '', swLaatst = 0, herlaadNodig = false, swZoekt = false, swMislukt = false;
+  function volgSw(reg) {
+    function volg(w) {
+      if (!w) return;
+      w.addEventListener('statechange', function () {
+        if (w.state === 'installed') vraagVersie(w);
+        if (w.state === 'redundant' && !reg.waiting) { swMislukt = true; swZoekt = false; renderBalk(); vulVersie(); }   // bv. gemengde set van GitHub
+      });
+    }
+    if (reg.waiting) vraagVersie(reg.waiting);
+    volg(reg.installing);
+    reg.addEventListener('updatefound', function () { swMislukt = false; volg(reg.installing); vulVersie(); });
+  }
+  function vraagVersie(w) {
+    var k = new MessageChannel();
+    k.port1.onmessage = function (e) { swNieuw = (e.data && e.data.versie) || '?'; swZoekt = false; renderBalk(); vulVersie(); };
+    w.postMessage({ actie: 'versie' }, [k.port2]);
+    setTimeout(function () { if (!swNieuw && swReg && swReg.waiting === w) { swNieuw = '?'; renderBalk(); vulVersie(); } }, 3000);   // een oude worker antwoordt niet
+  }
+  function zoekUpdate(nu) {
+    if (!swReg || (!nu && Date.now() - swLaatst < 30 * 60000)) return Promise.resolve();
+    swLaatst = Date.now(); swZoekt = true; swMislukt = false; vulVersie();
+    return swReg.update().catch(function () {}).then(function () {
+      setTimeout(function () { if (!swReg.installing) { swZoekt = false; vulVersie(); } }, 1500);
+    });
+  }
+  function bijwerkenKan() {
+    if (opn) return 'Er loopt een opname. Stop ze eerst.';
+    if (fotoBezig) return 'Er wordt een foto verwerkt. Wacht even.';
+    if (S.toestand.bezig) return 'Er wordt verzonden of opgehaald. Probeer zo opnieuw.';
+    return '';
+  }
+  function herlaadAlsKlaar() { if (herlaadNodig && !opn && !fotoBezig) location.reload(); }
+  function vulVersie() {
+    var el = $('sVersie'); if (!el) return;
+    var t = 'Deze app: v' + CONFIG.APP_VERSION + '. ';
+    if (!swReg) t += 'Bijwerken kan hier niet (geen service worker, bv. zonder https).';
+    else if (swReg.waiting) t += 'Nieuwe versie klaar: v' + (swNieuw || '…') + '. Tik op Bijwerken.';
+    else if (swReg.installing || swZoekt) t += 'Nieuwe versie zoeken of laden…';
+    else if (swMislukt) t += 'Er staat een nieuwe versie online, maar nog niet volledig (GitHub verspreidt ze nog). Probeer over ±10 minuten opnieuw.';
+    else t += 'Dit is de nieuwste versie die gevonden is' + (swLaatst ? ' (gezocht om ' + moment(swLaatst) + ').' : '.');
+    el.textContent = t;
+    $('sUpd').hidden = !(swReg && swReg.waiting);
+    $('sZoekUpd').disabled = !swReg || swZoekt;
+  }
+  $('sZoekUpd').addEventListener('click', function () { zoekUpdate(true); });
+  $('sUpd').addEventListener('click', function () {
+    var w = swReg && swReg.waiting, waarom = bijwerkenKan();
+    if (!w) { vulVersie(); return; }
+    if (waarom) { dlgMsg(waarom, 'bad'); return; }
+    var n = S.snap.wachtrij.length + S.bestanden.filter(function (b) { return b.toestand === 'te-uploaden'; }).length;
+    var b = this;
+    zeker(b, n ? 'Tik opnieuw: bijwerken (' + n + ' nog te verzenden, dat blijft)' : 'Tik opnieuw om bij te werken', function () {
+      b.disabled = true; dlgMsg('Bijwerken… de app herlaadt zo.', 'ok');
+      herlaadNodig = true;
+      w.postMessage({ actie: 'bijwerken' });
+      // Neemt de worker na 5 s nog niet over (bv. een worker van vóór 0.5.2 die dit bericht niet kent): uitleg.
+      setTimeout(function () { if (swReg && swReg.waiting === w) { b.disabled = false; dlgMsg('De wachtende versie reageert niet. Sluit de app één keer volledig (ook uit recente apps) en open ze opnieuw.', 'bad'); } }, 5000);
+    });
+  });
+
   function vulInstellingen() {
     if (!vulInstellingen.open) {
       vulInstellingen.open = true;
       $('sKey').value = inst.key || ''; $('sUrl').value = inst.url || ''; $('sToestel').value = inst.toestel || ''; $('sMin').value = inst.min || CONFIG.REFRESH_MINUTES;
       dlgMsg('');
+      zoekUpdate(false);
     }
+    vulVersie();
     var s = server(), w = S.snap.wachtrij, gw = S.snap.geweigerd, b = S.bestanden;
     var mb = b.reduce(function (t, x) { return t + x.grootte; }, 0) / 1048576, nOp = b.filter(function (x) { return x.soort === 'opname'; }).length;
     $('sData').textContent = (s ? s.concepten.length + ' concepten, ' + s.herstellingen.length + ' herstellingen, ' + (s.bestellingen || []).length + ' bestellingen, opgehaald ' + moment(meta().opgehaald || s.opgehaald) + '. ' : 'Nog geen gegevens. ')
@@ -2058,6 +2125,14 @@
     S.flush();
   });
   if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist().catch(function () {}); } catch (e) {} }
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(function () {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').then(function (reg) { swReg = reg; volgSw(reg); renderBalk(); if ($('dlg') && !$('dlg').hidden) vulVersie(); }).catch(function () {});
+    // De nieuwe worker neemt over (na Bijwerken, ook vanuit een ander venster): elk venster herlaadt, anders draait een oud
+    // document met de nieuwe cache. Niet tijdens een opname: dan na STOP (zie herlaadAlsKlaar).
+    var eerste = !navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (eerste) { eerste = false; return; } herlaadNodig = true; herlaadAlsKlaar(); });
+    // Zoeken naar een nieuwe versie: bij het openen en daarna hoogstens om het halfuur als de app in beeld komt.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) zoekUpdate(false); });
+  }
   setInterval(function () { renderBalk(); }, 30000);
 })();

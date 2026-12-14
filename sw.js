@@ -1,4 +1,4 @@
-/* VERSIE 0.5.1 */
+/* VERSIE 0.5.2 */
 /*
  * Techniek – service worker (zoals Palletscan). Eén worker = één versie = één cache 'techniek-v' + VERSIE.
  * Installeren haalt alle bestanden samen op en bewaart ze alleen als ze ALLEMAAL binnen zijn en elk de verwachte
@@ -7,10 +7,10 @@
  * Een geïnstalleerde nieuwe versie wacht: de draaiende app blijft bij haar eigen cache, zodat foto-worker.js altijd
  * uit dezelfde versie komt als app.js. Pas als alle vensters van de app dicht zijn, neemt de browser de nieuwe worker
  * in gebruik: de volgende start opent de nieuwe versie en 'activate' ruimt de oudere 'techniek-'-caches op.
- * Bewust geen skipWaiting: overnemen terwijl er nog een venster openstaat, gaf in de proef een oud document zonder
- * zijn cache (half bijgewerkt). Het dashboard (dashboard.html) en verzendingen naar het script gaan nooit via deze worker.
+ * Geen skipWaiting uit zichzelf: overnemen terwijl er nog een venster openstaat, gaf in de proef een oud document zonder
+ * zijn cache (half bijgewerkt). Wel op vraag van de app (⚙ > Bijwerken), die dan meteen herlaadt (zie 'message'). Het dashboard (dashboard.html) en verzendingen naar het script gaan nooit via deze worker.
  */
-var VERSIE = '0.5.1';
+var VERSIE = '0.5.2';
 var CACHE = 'techniek-v' + VERSIE;
 // technieklogic.js draagt de versie van de regels (gelijk met de kopie in Code.gs), niet die van de app. zoeklogic.js volgt de app (het dashboard vergelijkt het met APP_VERSION).
 var EIGEN_VERSIE = { './technieklogic.js': '0.5.0', './qrcode.js': '1.4.4' };   // qrcode.js: qrcode-generator, MIT
@@ -50,6 +50,16 @@ self.addEventListener('activate', function (event) {
     // Alleen de eigen oude caches: andere apps op hetzelfde adres hebben hun eigen.
     return Promise.all(keys.filter(function (k) { return k.indexOf('techniek-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
+});
+
+// Bijwerken op vraag (⚙ > Bijwerken, sinds 0.5.2): de app vraagt de wachtende worker zelf om over te nemen en herlaadt
+// daarna elk venster (controllerchange). Zo krijgt geen enkel venster een oud document met de nieuwe cache, en
+// hoeft niemand de app volledig te sluiten of sitegegevens te wissen. Gegevens (IndexedDB) blijven onaangeroerd.
+// 'versie' antwoordt via de meegegeven poort, zodat ⚙ kan tonen welke versie klaarstaat.
+self.addEventListener('message', function (event) {
+  var d = event.data || {};
+  if (d.actie === 'versie' && event.ports && event.ports[0]) event.ports[0].postMessage({ versie: VERSIE });
+  if (d.actie === 'bijwerken') self.skipWaiting();
 });
 
 self.addEventListener('fetch', function (event) {

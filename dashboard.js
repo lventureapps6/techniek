@@ -1,9 +1,9 @@
-/* VERSIE 0.5.1 */
+/* VERSIE 0.5.2 */
 /* Techniek – dashboard voor het bureau (SPEC deel 18 en 20). Opbouw en uiterlijk: proef/dashboard-mock.html.
  * Alles in het geheugen; handelingen gaan zonder wachtrij als één gebeurtenis via sync (contract A2 §5). */
 (function () {
   'use strict';
-  var VERSIE = '0.5.1';
+  var VERSIE = '0.5.2';
   var L = window.TechniekLogic, N = window.Net, Z = window.ZoekLogic, C = window.CONFIG, T = L.T, B = L.B, URG = L.URGENTIES;
   var DAG = 86400000, UUR = 3600000, SLEUTEL = 'techniek.dashboard';
   var NIET_GEDRUKT = ['wacht op pdf', "wacht op foto's", 'wacht'];
@@ -255,14 +255,31 @@
     $('#wie').textContent = st.g ? st.g.naam : (i.gebruiker || '');
     var b = $('#banner');
     b.textContent = '';
-    b.hidden = !versieFout.length && !st.scriptFout;
+    b.hidden = !versieFout.length && !st.scriptFout && !onlineVersie;
     b.className = 'banner ' + (versieFout.length ? 'rood' : 'oranje');
     if (!b.hidden) {
-      b.appendChild(document.createTextNode(versieFout.length ? 'Nieuwe versie wordt nog verspreid: herlaad over enkele minuten (' + versieFout.join(', ') + ').' : 'Script en dashboard verschillen: herlaad.'));
+      b.appendChild(document.createTextNode(versieFout.length ? 'Nieuwe versie wordt nog verspreid: herlaad over enkele minuten (' + versieFout.join(', ') + ').'
+        : st.scriptFout ? 'Script en dashboard verschillen: herlaad.' : 'Nieuwe versie beschikbaar: v' + onlineVersie + '. Herlaad om bij te werken (instellingen en aanmelding blijven).'));
       b.appendChild(h('button', { type: 'button', class: 'knop', text: 'Herladen', onclick: function () { location.reload(); } }));
     }
     $('#voetversie').textContent = 'dashboard v' + C.APP_VERSION + (st.scriptVersie ? ' · script v' + st.scriptVersie : '');
   }
+
+  // Nieuwe versie online (sinds 0.5.2): elke 10 minuten en bij terugkeren naar het venster de versie in dashboard.html
+  // op de server lezen (zonder cache). Verschilt ze, dan een balk met Herladen. Het dashboard gaat niet via de service
+  // worker: herladen haalt de nieuwe bestanden. Instellingen en aanmelding staan in localStorage en blijven.
+  var onlineVersie = '', versieGelezen = 0;
+  function leesOnlineVersie() {
+    if (Date.now() - versieGelezen < 60000 || typeof fetch !== 'function') return;
+    versieGelezen = Date.now();
+    fetch('dashboard.html', { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = /APP_VERSION:\s*'([^']+)'/.exec(t || ''), v = m && m[1] !== C.APP_VERSION ? m[1] : '';
+      if (v !== onlineVersie) { onlineVersie = v; balk(); }
+    }).catch(function () {});
+  }
+  setInterval(leesOnlineVersie, 10 * 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) leesOnlineVersie(); });
+  setTimeout(leesOnlineVersie, 5000);
 
   var SCHERM = {};
   function teken() {

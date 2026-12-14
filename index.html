@@ -16,7 +16,7 @@
    per toestel in ⚙.
    ====================================================================== */
 var CONFIG = {
-  APP_VERSION: "0.5.1",
+  APP_VERSION: "0.5.2",
   ENDPOINT_URL: "",            // web-app-adres van het Apps Script "Techniek" (eindigt op /exec)
   APP_KEY: "",                 // leeg laten; per toestel in ⚙
   REFRESH_MINUTES: 3,          // vanzelf ophalen terwijl de app open staat
@@ -240,6 +240,14 @@ var CONFIG = {
     <button type="button" id="sClose" class="sec">Sluiten</button>
   </div>
   <div id="dlgmsg"></div>
+
+  <h3>Versie van de app</h3>
+  <div id="sVersie"></div>
+  <div class="rij2">
+    <button type="button" id="sUpd" hidden>Bijwerken</button>
+    <button type="button" id="sZoekUpd" class="sec">Nieuwe versie zoeken</button>
+  </div>
+  <small>Bijwerken laadt alleen de nieuwe bestanden van de app. Instellingen (sleutel, adres, naam), aanmelding, concepten, de wachtrij en foto's blijven op het toestel.</small>
 
   <h3>Gegevens op dit toestel</h3>
   <div id="sData"></div>

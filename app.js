@@ -475,7 +475,14 @@
 
   /* ---------------- Bovenbalk, statusregel, voet ---------------- */
   var melding = null, meldingNieuw = false;      // { tekst, soort } bovenaan het volgende scherm
-  function zetMelding(tekst, soort) { melding = { tekst: tekst, soort: soort, ts: Date.now() }; var m = $('melding'); if (m) { m.textContent = tekst; m.className = 'melding ' + (soort || ''); m.hidden = false; } }
+  function zetMelding(tekst, soort) {
+    melding = { tekst: tekst, soort: soort, ts: Date.now() }; var m = $('melding');
+    if (m) {
+      m.textContent = tekst; m.className = 'melding ' + (soort || ''); m.hidden = false;
+      // Een fout na een knop onderaan een lang formulier: de melding staat bovenaan en moet in beeld komen (UX-evaluatie, P1).
+      if (soort === 'bad' && main.contains(m)) { var r = m.getBoundingClientRect(), mr = main.getBoundingClientRect(); if (r.top < mr.top || r.bottom > mr.bottom) m.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    }
+  }
   // Een melding geldt voor het scherm dat meteen volgt, niet voor een scherm dat iemand later opent.
   function meldingEl() {
     var nu = melding && Date.now() - melding.ts < 3000 && (!melding.hash || melding.hash === location.hash) ? melding : null;
@@ -488,7 +495,9 @@
     if (titel) $('titel').textContent = titel;
     var s = server(), fr = $('fresh'), opg = meta().opgehaald || (s && s.opgehaald) || 0;
     fr.textContent = s ? moment(opg) : 'GEEN DATA';
-    fr.className = !s ? 'none' : (Date.now() - opg > CONFIG.STALE_MINUTES * 60000 ? 'stale' : '');
+    // Zonder verbinding nooit groen: de gegevens kunnen oud zijn, ook als er niets wacht (UX-evaluatie 14-12-2026, P1).
+    var offline = navigator.onLine === false;
+    fr.className = !s ? 'none' : (offline || Date.now() - opg > CONFIG.STALE_MINUTES * 60000 ? 'stale' : '');
     var st = S.toestand, w = S.snap.wachtrij.length, tu = S.bestanden.filter(function (b) { return b.toestand === 'te-uploaden'; }), gw = aantalGeweigerd();
     var op = tu.filter(function (b) { return b.soort === 'opname'; }).length, f = tu.length - op;
     var wachtOp = S.wachtOpAanmelden(), delen = [];
@@ -506,6 +515,7 @@
     else if (st.bezig === 'bestand') tekst = 'Bestand ' + st.upNr + ' van ' + st.upTot + ' verzenden…';
     else if (st.bezig) tekst = (st.bezig === 'verzenden' ? 'Verzenden…' : 'Ophalen…') + (delen.length ? ' · ' + delen.join(' · ') : '');
     else if (gw || wachtOp.length) { tekst = delen.join(' · ') + (gw ? ': zie ⚙' : ''); slecht = true; }
+    else if (offline) { tekst = 'Geen verbinding' + (delen.length ? ' · ' + delen.join(' · ') : '') + (s ? ' · bijgewerkt ' + moment(opg) : ''); slecht = true; }
     else tekst = (delen.length ? delen.join(' · ') : 'Alles verzonden') + (s ? ' · bijgewerkt ' + moment(opg) : '');
     $('net').textContent = tekst; $('net').classList.toggle('bad', slecht || lw > 0);
     $('versie').textContent = 'v' + CONFIG.APP_VERSION;
@@ -561,6 +571,7 @@
     var titel = scherm(r.arg) || 'Techniek';
     renderBalk(titel);
     vulFotos(main);
+    zekerNa();
     // Een nieuwe melding staat bovenaan: ook na een knop onderaan het scherm moet ze in beeld komen.
     if (zelfde && !meldingNieuw) main.scrollTop = scroll; else main.scrollTop = 0;
     meldingNieuw = false;
@@ -872,12 +883,18 @@
 
   /* Nieuw en concept bewerken: hetzelfde formulier. Verlaten zonder BEWAAR bewaart wat er al is. */
   var VELDEN_C = ['lijn', 'machine', 'urgentie', 'blokkerend', 'beschrijving', 'einddatum'];
+  // Keuzelijst (LVH 14-12-2026, plaats besparen). Tot 0.5.0 stond er bovenaan ook een rij met de laatst gebruikte lijnen,
+  // waardoor een lijn twee keer te zien was. Een nieuw concept start nog altijd op de laatst gebruikte lijn (onthoudLijn).
+  // Een lijn die niet (meer) in de lijst staat, blijft als keuze staan: anders zou ze ongemerkt wegvallen.
+  var lijnId = 0;
   function lijnKeuze(huidig, opKies) {
-    var recent = (inst.recent || []).filter(function (l) { return lijnNamen().indexOf(l) >= 0; });
-    function knop(l) { return h('button.keuze' + (l === huidig ? '.aan' : ''), { type: 'button', text: l, onclick: function () { opKies(l); } }); }
-    return h('div.veld', h('span.lbl', 'Lijn'),
-      recent.length ? h('div.rooster', recent.map(knop)) : null,
-      h('div.rooster', lijnNamen().map(knop)));
+    var namen = lijnNamen().slice(), id = 'lijnKeuze' + (++lijnId);
+    if (huidig && namen.indexOf(huidig) < 0) namen.unshift(huidig);
+    var sel = h('select', { id: id, onchange: function () { opKies(this.value); } },
+      h('option', { value: '', text: '— kies een lijn —', disabled: true }),
+      namen.map(function (l) { return h('option', { value: l, text: l }); }));
+    sel.value = huidig || '';
+    return h('div.veld', h('label', { for: id, text: 'Lijn' }), sel);
   }
   function urgentieKeuze(huidig, blokkerend, opKies) {
     return h('div.veld', h('span.lbl', 'Urgentie'), h('div.rooster.drie', L.URGENTIES.map(function (u) {
@@ -1081,12 +1098,27 @@
     } }, opties.map(function (o) { return h('option', { value: o[0], text: o[1], selected: (it.toegewezen || '') === o[0] }); })));
   }
   // Twee tikken: de eerste vraagt bevestiging, de tweede binnen 4 s voert uit.
+  // De vraag hoort bij het scherm, niet bij de knop: een nieuwe tekening (bv. een mislukte sync zonder verbinding, ±1,3 s)
+  // maakt een nieuwe knop. zekerNa() zet de vraag dan terug op de knop met dezelfde inhoud (UX-evaluatie 14-12-2026, P1).
+  var zekerStaat = null;   // { hash, html, vraag, tot }
   function zeker(knop, vraag, fn) {
-    if (knop.dataset.zeker) { herstel(); fn(); return; }
-    var oud = knop.textContent; knop.dataset.zeker = '1'; knop.classList.add('zeker'); knop.textContent = vraag;
-    function herstel() { delete knop.dataset.zeker; knop.classList.remove('zeker'); knop.textContent = knop.dataset.oud; }
-    knop.dataset.oud = oud;
-    setTimeout(function () { if (knop.dataset.zeker) herstel(); }, 4000);
+    var nu = Date.now(), z = zekerStaat;
+    if (knop.dataset.zeker || (z && z.hash === location.hash && z.vraag === vraag && nu < z.tot)) { zekerStaat = null; zekerUit(knop); fn(); return; }
+    zekerStaat = { hash: location.hash, html: knop.innerHTML, vraag: vraag, tot: nu + 4000 };
+    zekerAan(knop, zekerStaat);
+    setTimeout(function () {
+      if (zekerStaat && Date.now() >= zekerStaat.tot) zekerStaat = null;
+      // De knop die nu in beeld staat (eventueel een nieuwe) terug normaal.
+      Array.prototype.forEach.call(main.querySelectorAll('button[data-zeker]'), function (b) { if (!zekerStaat) zekerUit(b); });
+    }, 4050);
+  }
+  function zekerAan(knop, z) { knop.dataset.zeker = '1'; knop.dataset.oud = z.html; knop.classList.add('zeker'); knop.textContent = z.vraag; }
+  function zekerUit(knop) { if (!knop.dataset.zeker) return; delete knop.dataset.zeker; knop.classList.remove('zeker'); knop.innerHTML = knop.dataset.oud; }
+  function zekerNa() {
+    var z = zekerStaat;
+    if (!z || z.hash !== location.hash || Date.now() >= z.tot) return;
+    var b = Array.prototype.filter.call(main.querySelectorAll('button'), function (x) { return x.innerHTML === z.html && !x.disabled; })[0];
+    if (b) zekerAan(b, z);
   }
   // sleutel: de reden staat in een ontwerp, zodat ze een nieuwe tekening (sync, vangnet) overleeft.
   function redenPaneel(sleutel, titel, knopTekst, kleur, fn, okTekst, extra) {
@@ -1591,7 +1623,8 @@
   function waardeTekst(f, w) {
     if (w === '' || w === undefined || w === null) return 'onbekend';
     if (f.type === 'aantal' && typeof w === 'number') return w === 0 ? 'Nee' : 'Ja, ' + w;
-    return (typeof w === 'number' ? getalTekst(w) : String(w)) + (f.type === 'getal' && f.eenheid ? ' ' + f.eenheid : '');
+    // De eenheid alleen achter een getal: tekst die niet omgezet is (bv. "Geen" in Producten) toont zoals ze er staat (UX-evaluatie, P1).
+    return typeof w === 'number' ? getalTekst(w) + (f.type === 'getal' && f.eenheid ? ' ' + f.eenheid : '') : String(w);
   }
   function normW(f, w) { var x = L.veldWaarde(f, w); return x.ok ? x.waarde : w; }   // "ja" in de cel is Ja, zoals het script vergelijkt
   function markeer(tekst, terms) { return ZL.highlight(tekst, terms).map(function (d) { return d.m ? h('mark', { text: d.t }) : d.t; }); }

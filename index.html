@@ -16,7 +16,7 @@
    per toestel in ⚙.
    ====================================================================== */
 var CONFIG = {
-  APP_VERSION: "0.5.2",
+  APP_VERSION: "0.6.0",
   ENDPOINT_URL: "",            // web-app-adres van het Apps Script "Techniek" (eindigt op /exec)
   APP_KEY: "",                 // leeg laten; per toestel in ⚙
   REFRESH_MINUTES: 3,          // vanzelf ophalen terwijl de app open staat
@@ -123,6 +123,22 @@ var CONFIG = {
   .veld textarea { min-height: 6em; resize: vertical; font-weight: 500; line-height: 1.3; }
   .veld input:focus, .veld textarea:focus, .veld select:focus { border-color: #ffd500; outline: 0; }
   .veld ::placeholder { color: #8a8a8a; font-weight: 500; }
+  /* Lijnkeuze met vinkjes (0.6.0): één of meer lijnen. Ziet eruit als de andere keuzelijsten. */
+  .lijnkeuze { background: #000; border: 2px solid #555; border-radius: 6px; }
+  .lijnkeuze[open] { border-color: #ffd500; }
+  .lijnkeuze summary { list-style: none; cursor: pointer; padding: 8px 40px 8px 8px; font-size: clamp(18px, 5.4vw, 28px); font-weight: 900; position: relative; overflow-wrap: anywhere; }
+  .lijnkeuze summary::-webkit-details-marker { display: none; }
+  .lijnkeuze summary::after { content: '▾'; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #bdbdbd; }
+  .lijnkeuze[open] summary::after { content: '▴'; }
+  .lijnkeuze summary .leeg { color: #8a8a8a; font-weight: 500; }
+  .lijnkeuze .vinken { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5em, 1fr)); gap: 4px; padding: 4px 8px 8px; border-top: 1px solid #333; }
+  .lijnkeuze .vink { display: flex; align-items: center; gap: 8px; min-height: clamp(44px, 12vw, 60px); padding: 4px 8px; border-radius: 6px; background: #222; font-size: clamp(16px, 4.6vw, 24px); font-weight: 900; cursor: pointer; }
+  .lijnkeuze .vink.aan { background: #ffd500; color: #000; }
+  .lijnkeuze .vink input { width: 1.3em; height: 1.3em; flex: none; accent-color: #000; }
+  .lijnkeuze .vinkvoet { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 8px; }
+  .lijnkeuze .vinkvoet .knop { width: auto; min-height: 44px; margin: 0; padding: 4px 18px; font-size: clamp(15px, 4.6vw, 22px); background: #ffd500; }
+  .lijnkeuze .vinkvoet .uitleg { color: #bdbdbd; font-size: clamp(13px, 3.8vw, 18px); }
+  .rij .lijn.meer { font-size: clamp(12px, 3.6vw, 18px); line-height: 1.15; max-width: 6em; overflow-wrap: anywhere; }
   .rooster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
   .rooster.twee { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rooster.drie { grid-template-columns: repeat(3, minmax(0, 1fr)); }

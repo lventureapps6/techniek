@@ -1,9 +1,9 @@
-/* VERSIE 0.5.2 */
+/* VERSIE 0.6.0 */
 /* Techniek – dashboard voor het bureau (SPEC deel 18 en 20). Opbouw en uiterlijk: proef/dashboard-mock.html.
  * Alles in het geheugen; handelingen gaan zonder wachtrij als één gebeurtenis via sync (contract A2 §5). */
 (function () {
   'use strict';
-  var VERSIE = '0.5.2';
+  var VERSIE = '0.6.0';
   var L = window.TechniekLogic, N = window.Net, Z = window.ZoekLogic, C = window.CONFIG, T = L.T, B = L.B, URG = L.URGENTIES;
   var DAG = 86400000, UUR = 3600000, SLEUTEL = 'techniek.dashboard';
   var NIET_GEDRUKT = ['wacht op pdf', "wacht op foto's", 'wacht'];
@@ -406,9 +406,11 @@
 
     // Per lijn: eerst of er een blokkerende herstelling loopt, verder alleen dringend en niet dringend (review 07/12).
     var midden = h('div', { class: 'ovmidden' });
-    var namen = lijnNamen(), andere = uniek(lop.map(function (x) { return x.lijn || '–'; }).filter(function (l) { return namen.indexOf(l) < 0; }));
+    // Een herstelling voor meerdere lijnen staat op elke lijn (0.6.0); de rij Totaal telt ze één keer.
+    function vanLijn(x, l) { return l === '–' ? !L.lijnenVan(x.lijn).length : L.heeftLijn(x, l); }
+    var namen = lijnNamen(), andere = uniek([].concat.apply([], lop.map(function (x) { var a = L.lijnenVan(x.lijn); return a.length ? a : ['–']; })).filter(function (l) { return namen.indexOf(l) < 0; }));
     var blok = lop.filter(function (x) { return x.blokkerend === true; }).sort(function (a, b) { return a.aangemaaktOp - b.aangemaaktOp; });
-    var stil2 = namen.concat(andere).filter(function (l) { return blok.some(function (x) { return (x.lijn || '–') === l; }); });
+    var stil2 = namen.concat(andere).filter(function (l) { return blok.some(function (x) { return vanLijn(x, l); }); });
     midden.appendChild(h('div', { class: 'lkop' }, h('h2', { text: 'Per lijn' }),
       stil2.length ? h('span', { class: 'lab rood', text: stil2.length + (stil2.length === 1 ? ' lijn' : ' lijnen') + ' met een blokkerende herstelling: ' + stil2.join(', ') }) : h('span', { class: 'uitleg', text: 'Geen blokkerende herstellingen.' })));
     function aantal(lijst, q, dr) {
@@ -427,11 +429,11 @@
         aantal(van.filter(function (x) { return x.urgentie !== 'Dringend'; }), met(q, 'urgentie', 'niet'))));
     }
     // Alle actieve lijnen in vaste volgorde, ook zonder iets lopends; daarna lijnen die niet (meer) actief zijn.
-    namen.concat(andere).forEach(function (l) { rij(l, lop.filter(function (x) { return (x.lijn || '–') === l; }), { lijn: l === '–' ? '' : l }); });
+    namen.concat(andere).forEach(function (l) { rij(l, lop.filter(function (x) { return vanLijn(x, l); }), { lijn: l === '–' ? '' : l }); });
     midden.appendChild(h('table', { class: 'perlijn' },
       h('thead', h('tr', h('th', { scope: 'col', text: 'Lijn' }), h('th', { scope: 'col', text: 'Blokkerend' }), h('th', { scope: 'col', class: 'num', text: 'Dringend' }), h('th', { scope: 'col', class: 'num', text: 'Niet dringend' }))), tb,
       h('tfoot', h('tr', h('th', { scope: 'row', text: 'Totaal' }), h('td'), aantal(lop.filter(function (x) { return x.urgentie === 'Dringend'; }), { urgentie: 'Dringend' }, true), aantal(lop.filter(function (x) { return x.urgentie !== 'Dringend'; }), { urgentie: 'niet' })))));
-    midden.appendChild(h('p', { class: 'uitleg', text: 'Lopend = alles wat niet afgesloten is, concepten inbegrepen. Niet dringend = Gewoon en Nice-to-have. Een klik opent Herstellingen met die filter.' }));
+    midden.appendChild(h('p', { class: 'uitleg', text: 'Lopend = alles wat niet afgesloten is, concepten inbegrepen. Niet dringend = Gewoon en Nice-to-have. Een herstelling voor meerdere lijnen telt op elke lijn mee, in Totaal één keer. Een klik opent Herstellingen met die filter.' }));
     werk.appendChild(h('div', { class: 'ov' }, aandacht, midden));
   };
 
@@ -452,7 +454,7 @@
     return function (x) {
       var s = q.toestand || 'lopend';
       if (s === 'lopend' ? L.isAfgesloten(x) : GROEP[s] && !GROEP[s](x)) return false;
-      if (q.lijn && x.lijn !== q.lijn) return false;
+      if (q.lijn && !L.heeftLijn(x, q.lijn)) return false;   // meerdere lijnen: telt mee op elke lijn
       if (q.urgentie && (q.urgentie === 'niet' ? x.urgentie === 'Dringend' : x.urgentie !== q.urgentie)) return false;
       if (q.blok === 'ja' && x.blokkerend !== true) return false;
       if (q.wacht && L.wachtOp(x).indexOf(q.wacht) !== 0) return false;
@@ -461,7 +463,7 @@
       if (q.blad && (q.blad === 'probleem' ? !afdrukProbleem(x) : bladTekst(x) !== q.blad)) return false;
       if (q.toegewezen && (q.toegewezen === 'niemand' ? !!x.toegewezen : x.toegewezen !== q.toegewezen)) return false;
       if (q.uitgevoerd && x.uitgevoerdDoor !== q.uitgevoerd) return false;
-      if (q.zone && zoneVan(x.lijn) !== q.zone) return false;
+      if (q.zone && !inZone(x, q.zone)) return false;
       return true;
     };
   }
@@ -743,7 +745,7 @@
     return img;
   }
   function velden(x) {
-    var v = [['Lijn', x.lijn || '—'], ['Machine', x.machine || '—'], ['Urgentie', x.urgentie], ['Blokkerend', x.blokkerend === true ? 'ja' : 'nee'],
+    var v = [[L.lijnenVan(x.lijn).length > 1 ? 'Lijnen' : 'Lijn', x.lijn || '—'], ['Machine', x.machine || '—'], ['Urgentie', x.urgentie], ['Blokkerend', x.blokkerend === true ? 'ja' : 'nee'],
       ['Toegewezen', x.toegewezen || '—'], ['Wacht op', L.wachtOp(x)], ['Aangemaakt', klok(x.aangemaaktOp) + ' · ' + (x.aangemaaktDoor || '')], ['In toestand', dagen(sinds(x)) + ' d']];
     if (x.gelanceerdOp) v.push(['Gelanceerd', klok(x.gelanceerdOp) + ' · ' + x.gelanceerdDoor]);
     if (x.einddatum) v.push([x.opvolgingVan ? 'Definitief tegen' : 'Einddatum', datum(x.einddatum)]);
@@ -878,7 +880,25 @@
     var a = kopie(attrs || {}); a.id = id;
     return h('select', a, opties.map(function (o) { o = Array.isArray(o) ? o : [o, o]; return h('option', { value: o[0], text: o[1], selected: o[0] === waarde }); }));
   }
-  function lijnOpties(huidig) { return uniek(lijnNamen().concat(huidig ? [huidig] : [])); }
+  function lijnOpties(huidig) { return uniek(lijnNamen().concat(L.lijnenVan(huidig))); }
+  /** Lijnen aanvinken (0.6.0, LVH 16-12-2026): één of meer lijnen voor één herstelling. "Overige" staat alleen.
+      Het element heeft een .value zoals een select: de lijnen als tekst ("L1, L2"), in de volgorde van Lijnen. */
+  function lijnVinken(id, huidig) {
+    var namen = lijnOpties(huidig), gekozen = L.lijnenVan(huidig);
+    var vakjes = namen.map(function (l) {
+      return h('label', { class: 'keuze vink' }, h('input', { type: 'checkbox', value: l, checked: gekozen.indexOf(l) >= 0, onchange: function () {
+        var dit = this;
+        if (dit.checked) vakjes.forEach(function (v) { var i = v.querySelector('input'); if (i !== dit && (l === L.OVERIGE || i.value === L.OVERIGE)) i.checked = false; });
+      } }), l);
+    });
+    var el = h('div', { id: id, class: 'lijnvinken', role: 'group', 'aria-label': 'Lijn of lijnen' }, vakjes);
+    Object.defineProperty(el, 'value', { get: function () {
+      return L.lijnTekst(vakjes.map(function (v) { return v.querySelector('input'); }).filter(function (i) { return i.checked; }).map(function (i) { return i.value; }), namen);
+    } });
+    return el;
+  }
+  /** Geldt x voor een lijn van deze zone? Met meerdere lijnen: voor minstens één. */
+  function inZone(x, zone) { return L.lijnenVan(x.lijn).some(function (l) { return zoneVan(l) === zone; }); }
   function techOpties(huidig) { return [['', '— niemand —']].concat(uniek(techs().concat(huidig ? [huidig] : []))); }
   /** Lokaal nakijken met dezelfde regels als het script: geen verbruikt ID voor een fout die we al zien. */
   function vooraf(x, soort, data, doel) {
@@ -903,7 +923,7 @@
       velden.forEach(function (k) {
         var e = $f('#f-' + k); if (!e) return;
         var v = k === 'blokkerend' ? e.value === 'ja' : e.value;
-        if (v !== (k === 'blokkerend' ? x.blokkerend === true : (x[k] || ''))) d[k] = v;
+        if (k === 'lijn' ? v !== L.lijnTekst(x.lijn, lijnOpties(x.lijn)) : v !== (k === 'blokkerend' ? x.blokkerend === true : (x[k] || ''))) d[k] = v;
       });
       return d;
     }
@@ -911,7 +931,7 @@
       var blokNu = x.blokkerend === true;
       var urg = keuze('f-urgentie', URG, x.urgentie, { disabled: blokNu, title: blokNu ? 'Blokkerend: altijd Dringend' : null });
       return h('div', { class: 'rooster' },
-        veld('Lijn', keuze('f-lijn', lijnOpties(x.lijn), x.lijn)), veld('Machine/onderdeel', h('input', { type: 'text', id: 'f-machine', maxlength: 80, value: x.machine || '' })),
+        h('div', h('span', { class: 'lbl', text: 'Lijn (meerdere kan)' }), lijnVinken('f-lijn', x.lijn)), veld('Machine/onderdeel', h('input', { type: 'text', id: 'f-machine', maxlength: 80, value: x.machine || '' })),
         veld('Urgentie', urg),
         metBlok ? veld('Blokkerend', keuze('f-blokkerend', [['nee', 'Niet blokkerend'], ['ja', 'Blokkerend: lijn staat stil']], blokNu ? 'ja' : 'nee',
           { onchange: function () { urg.disabled = this.value === 'ja'; if (this.value === 'ja') urg.value = 'Dringend'; } })) : h('div'),
@@ -986,7 +1006,7 @@
           h('fieldset', { class: 'breed' }, h('legend', { text: 'Tijdelijk?' }), h('label', { class: 'keuze' }, h('input', { type: 'checkbox', id: 'f-tijdelijk', onchange: function () { tijd.hidden = !this.checked; } }), 'ja, tijdelijk hersteld')),
           tijd,
           h('fieldset', { class: 'breed' }, h('legend', { text: x.blokkerend === true ? 'Lijnvrijgave nodig? (blokkerend: ja voorgeselecteerd)' : 'Lijnvrijgave nodig? (bewust kiezen)' }),
-            h('label', { class: 'keuze' }, h('input', { type: 'radio', name: 'fv', value: 'ja', checked: x.blokkerend === true }), 'ja, de lijn moet vrijgegeven worden'), h('label', { class: 'keuze' }, h('input', { type: 'radio', name: 'fv', value: 'nvt' }), 'n.v.t.')),
+            h('label', { class: 'keuze' }, h('input', { type: 'radio', name: 'fv', value: 'ja', checked: x.blokkerend === true }), L.lijnenVan(x.lijn).length > 1 ? 'ja, de lijnen moeten vrijgegeven worden' : 'ja, de lijn moet vrijgegeven worden'), h('label', { class: 'keuze' }, h('input', { type: 'radio', name: 'fv', value: 'nvt' }), 'n.v.t.')),
           h('div', { class: 'breed' }, veld('Opmerking (optioneel)', h('textarea', { id: 'f-opm' }))),
           h('p', { class: 'uitleg breed', text: 'Een resultaatfoto voeg je toe vanaf de smartphone.' })));
         maak = function () {
@@ -1053,7 +1073,7 @@
     if (soort === 'jn') el = keuze(id, [['', '—'], ['ja', 'ja'], ['nee', 'nee']], v === true ? 'ja' : v === false ? 'nee' : '');
     else if (k === 'toestand') el = keuze(id, Object.keys(TT).map(function (t) { return TT[t]; }), v);
     else if (k === 'urgentie') el = keuze(id, [['', '—']].concat(URG), v || '');
-    else if (k === 'lijn') el = keuze(id, [['', '—']].concat(lijnOpties(v)), v || '');
+    else if (k === 'lijn') el = lijnVinken(id, v || '');
     else if (k === 'toegewezen') el = keuze(id, techOpties(v), v || '');
     else if (soort === 'tijd') el = h('input', { type: 'datetime-local', id: id, value: lokaal(v) });
     else if (soort === 'datum') el = h('input', { type: 'date', id: id, value: v || '' });
@@ -1485,13 +1505,19 @@
       keuze('c-lijn', [['', 'Alle lijnen']].concat(lijnNamen()), q.lijn || '', { 'aria-label': 'Lijn', onchange: function () { zet('lijn', this.value); } }),
       zn.length ? keuze('c-zone', [['', 'Alle zones']].concat(zn), q.zone || '', { 'aria-label': 'Zone', onchange: function () { zet('zone', this.value); } }) : null,
       h('span', { class: 'uitleg', text: 'Elke grafiek is klikbaar en opent Herstellingen met die filter. Tellingen per week komen uit de leesactie cijfers (10 min bewaard).' }));
-    var lop = lopend().filter(function (x) { return (!q.lijn || x.lijn === q.lijn) && (!q.zone || zoneVan(x.lijn) === q.zone); });
+    var lop = lopend().filter(function (x) { return (!q.lijn || L.heeftLijn(x, q.lijn)) && (!q.zone || inZone(x, q.zone)); });
     var URGK = ['--u-dringend', '--u-gewoon', '--u-nice'].map(function (v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); });
     function wacht(sectie) { sectie.appendChild(h('p', { class: c.fout ? 'fout' : 'uitleg', text: c.fout ? 'Cijfers niet geladen: ' + c.fout : 'Cijfers laden…' })); return sectie; }
     // 1. Niet afgesloten per lijn of zone (uit wat het dashboard al heeft)
-    var groepen = perZone ? zn.concat(['zonder zone']) : uniek(lijnNamen().concat(lop.map(function (x) { return x.lijn || '–'; })));
+    var groepen = perZone ? zn.concat(['zonder zone']) : uniek(lijnNamen().concat([].concat.apply([], lop.map(function (x) { var a = L.lijnenVan(x.lijn); return a.length ? a : ['–']; }))));
     var rijen = groepen.map(function (gr) {
-      var van = lop.filter(function (x) { return perZone ? (zoneVan(x.lijn) || 'zonder zone') === gr : (x.lijn || '–') === gr; });
+      // Meerdere lijnen: de herstelling telt op elke lijn (en in elke zone) één keer mee.
+      var van = lop.filter(function (x) {
+        var a = L.lijnenVan(x.lijn);
+        if (!perZone) return gr === '–' ? !a.length : a.indexOf(gr) >= 0;
+        var z = a.map(function (l) { return zoneVan(l) || 'zonder zone'; }); if (!z.length) z = ['zonder zone'];
+        return z.indexOf(gr) >= 0;
+      });
       var b = van.filter(function (x) { return x.blokkerend === true; }).length;
       return { naam: gr, delen: URG.map(function (u) { return van.filter(function (x) { return x.urgentie === u; }).length; }), extra: b ? b + ' blokk.' : '', q: perZone ? (gr === 'zonder zone' ? null : { zone: gr }) : { lijn: gr === '–' ? '' : gr } };
     }).filter(function (r) { return r.delen.some(Boolean); });
@@ -1700,7 +1726,7 @@
     });
     var lijnenS = h('section', h('h2', { text: 'Lijnen' }), meldL, h('table', { class: 'lijst compact' },
       h('thead', h('tr', ['Naam', 'Zone', 'Volgorde', 'Actief', ''].map(function (k) { return h('th', { style: 'padding:8px', text: k }); }))), tbL),
-      h('p', { class: 'uitleg', text: 'Een lijn wis je niet: zet ze op niet actief. Hernoemen: bestaande herstellingen houden de oude naam. De laatste rij is een nieuwe lijn.' }));
+      h('p', { class: 'uitleg', text: 'Een lijn wis je niet: zet ze op niet actief. Hernoemen: bestaande herstellingen houden de oude naam. Een naam zonder komma (de komma scheidt de lijnen van één herstelling). De laatste rij is een nieuwe lijn.' }));
 
     var t = b.toestand || {}, pr = t.printscript, dr = t.drive, sp = t.spraak || {};
     function gb(n) { return komma(n / 1073741824) + ' GB'; }

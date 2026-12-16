@@ -1,4 +1,4 @@
-/* VERSIE 0.5.2 */
+/* VERSIE 0.6.0 */
 /*
  * Techniek – schermen van de smartphone-app (module A, C en B: productdata, voorstellen, beoordelen).
  * De app beslist niets: ze toont alleen knoppen die technieklogic.js toelaat, past een handeling
@@ -787,7 +787,7 @@
   /* Lijsten */
   function rij(it, opts) {
     opts = opts || {};
-    var badge = h('span.lijn' + (it.blokkerend === true ? '.blok' : it.lijn ? '' : '.geen'), { text: it.lijn || 'geen lijn' });
+    var badge = h('span.lijn' + (it.blokkerend === true ? '.blok' : it.lijn ? '' : '.geen') + (L.lijnenVan(it.lijn).length > 1 ? '.meer' : ''), { text: it.lijn || 'geen lijn' });
     // Elk stuk in een eigen span: losse tekst zou samenvloeien en de tussenruimte verliezen.
     var metaEl = h('span.meta');
     [it.nummer ? h('b', it.nummer) : (it.toestand === T.CONCEPT ? 'concept' : ''),
@@ -862,7 +862,7 @@
     function teken() {
       var items = L.zoek(alle(), filter.tekst).filter(function (it) {
         if (filter.toestand === 'lopend' ? L.isAfgesloten(it) : filter.toestand && it.toestand !== filter.toestand) return false;
-        if (filter.lijn && it.lijn !== filter.lijn) return false;
+        if (filter.lijn && !L.heeftLijn(it, filter.lijn)) return false;   // meerdere lijnen: telt mee op elke lijn
         if (filter.urgentie && it.urgentie !== filter.urgentie) return false;
         if (filter.blok && (it.blokkerend === true) !== (filter.blok === 'ja')) return false;
         return true;
@@ -886,23 +886,38 @@
   var VELDEN_C = ['lijn', 'machine', 'urgentie', 'blokkerend', 'beschrijving', 'einddatum'];
   // Keuzelijst (LVH 14-12-2026, plaats besparen). Tot 0.5.0 stond er bovenaan ook een rij met de laatst gebruikte lijnen,
   // waardoor een lijn twee keer te zien was. Een nieuw concept start nog altijd op de laatst gebruikte lijn (onthoudLijn).
+  // Sinds 0.6.0 (LVH 16-12-2026): meerdere lijnen aanvinken voor één herstelling. Een uitklapvak met een vinkje per lijn
+  // (een gewone <select multiple> is op de pc een lijst met Ctrl-klik en op de gsm per toestel anders). "Overige" staat alleen:
+  // wie het aanvinkt, wist de andere lijnen, en omgekeerd. Het vak blijft open tot Klaar of een tik op de kop.
   // Een lijn die niet (meer) in de lijst staat, blijft als keuze staan: anders zou ze ongemerkt wegvallen.
-  var lijnId = 0;
-  function lijnKeuze(huidig, opKies) {
-    var namen = lijnNamen().slice(), id = 'lijnKeuze' + (++lijnId);
-    if (huidig && namen.indexOf(huidig) < 0) namen.unshift(huidig);
-    var sel = h('select', { id: id, onchange: function () { opKies(this.value); } },
-      h('option', { value: '', text: '— kies een lijn —', disabled: true }),
-      namen.map(function (l) { return h('option', { value: l, text: l }); }));
-    sel.value = huidig || '';
-    return h('div.veld', h('label', { for: id, text: 'Lijn' }), sel);
+  var lijnId = 0, lijnOpen = '';
+  function lijnKeuze(huidig, opKies, sleutel) {
+    var gekozen = L.lijnenVan(huidig), namen = lijnNamen().slice(), id = 'lijnKeuze' + (++lijnId);
+    gekozen.slice().reverse().forEach(function (l) { if (namen.indexOf(l) < 0) namen.unshift(l); });
+    var tekst = L.lijnTekst(gekozen, namen);
+    function zetLijnen(a) { opKies(L.lijnTekst(a, namen)); }
+    var vak = h('details.lijnkeuze', { id: id, open: !!sleutel && lijnOpen === sleutel, ontoggle: function () { if (sleutel) lijnOpen = this.open ? sleutel : (lijnOpen === sleutel ? '' : lijnOpen); } },
+      h('summary', h('span' + (tekst ? '' : '.leeg'), { text: tekst || '— kies een lijn —' })),
+      h('div.vinken', namen.map(function (l) {
+        var aan = gekozen.indexOf(l) >= 0;
+        return h('label.vink' + (aan ? '.aan' : ''), h('input', { type: 'checkbox', checked: aan, onchange: function () {
+          var a = gekozen.slice();
+          if (this.checked) a = l === L.OVERIGE ? [l] : a.filter(function (x) { return x !== L.OVERIGE; }).concat([l]);
+          else a = a.filter(function (x) { return x !== l; });
+          zetLijnen(a);
+        } }), h('span', { text: l }));
+      })),
+      h('div.vinkvoet', h('span.uitleg', { text: gekozen.length > 1 ? gekozen.length + ' lijnen: één herstelling voor alle' : 'Meerdere lijnen kan: vink ze aan.' }),
+        h('button.knop.klein', { type: 'button', text: 'Klaar', onclick: function () { lijnOpen = ''; document.getElementById(id).open = false; } })));
+    return h('div.veld', h('span.lbl', { text: gekozen.length > 1 ? 'Lijnen' : 'Lijn' }), vak);
   }
   function urgentieKeuze(huidig, blokkerend, opKies) {
     return h('div.veld', h('span.lbl', 'Urgentie'), h('div.rooster.drie', L.URGENTIES.map(function (u) {
       return h('button.keuze' + (u === huidig ? '.aan' : ''), { type: 'button', text: u, disabled: blokkerend && u !== 'Dringend', onclick: function () { opKies(u); } });
     })), blokkerend ? h('p.uitleg', 'Blokkerend is altijd Dringend.') : null);
   }
-  function onthoudLijn(l) { if (!l) return; inst.recent = [l].concat((inst.recent || []).filter(function (x) { return x !== l; })).slice(0, 4); bewaarInst(); }
+  // Onthoudt één lijn, ook na een keuze met meerdere: een nieuw concept start nooit per ongeluk op meerdere lijnen.
+  function onthoudLijn(v) { var l = L.lijnenVan(v)[0]; if (!l) return; inst.recent = [l].concat((inst.recent || []).filter(function (x) { return x !== l; })).slice(0, 4); bewaarInst(); }
 
   function conceptScherm(id, nieuw) {
     var it = vind(id), g = gebruiker();
@@ -952,7 +967,7 @@
         vorm.appendChild(veldenLijst(it));
         return;
       }
-      vorm.appendChild(lijnKeuze(w('lijn'), function (l) { zet('lijn', l); teken(); }));
+      vorm.appendChild(lijnKeuze(w('lijn'), function (l) { zet('lijn', l); teken(); }, 'c' + it.id));
       vorm.appendChild(h('div.veld', h('label', { for: 'cMach', text: 'Machine / onderdeel' }),
         h('input', { type: 'text', id: 'cMach', value: w('machine'), maxlength: L.MAX.kort, autocomplete: 'off', oninput: function () { zet('machine', this.value); } })));
       vorm.appendChild(h('div.veld', h('span.lbl', 'Lijn staat stil?'), h('div.rooster.twee',
@@ -1135,7 +1150,7 @@
   /* Detail van een herstelling */
   function veldenLijst(it) {
     var rijen = [
-      ['Lijn', it.lijn || '—'], ['Machine', it.machine], ['Urgentie', it.urgentie], ['Blokkerend', it.blokkerend === true ? 'ja' : 'nee'],
+      [L.lijnenVan(it.lijn).length > 1 ? 'Lijnen' : 'Lijn', it.lijn || '—'], ['Machine', it.machine], ['Urgentie', it.urgentie], ['Blokkerend', it.blokkerend === true ? 'ja' : 'nee'],
       ['Toegewezen', it.toegewezen], ['Beschrijving', it.beschrijving], ['Tijdelijk', it.tijdelijk === true ? 'ja, definitief tegen ' + datum(it.einddatum) : ''],
       ['Nog te doen', it.nogTeDoen], ['Lijnvrijgave', it.vrijgaveNodig === true ? (it.vrijgegevenDoor ? 'gegeven door ' + it.vrijgegevenDoor : 'nodig, nog niet gegeven') : it.vrijgaveNodig === false ? 'n.v.t.' : ''],
       ['Opmerking', it.opmerking], ['Afgekeurd', it.afkeuringen ? it.afkeuringen + '×, laatst: ' + it.afkeurreden : ''], ['Annuleerreden', it.annuleerreden],
@@ -1287,7 +1302,7 @@
     main.appendChild(meldingEl());
     main.appendChild(h('div.kopblok', h('span.nr', it.nummer || 'zonder nummer'),
       h('span.label' + (L.isAfgesloten(it) ? '.groen' : ''), it.toestand), it.wacht ? h('span.label', 'wacht op verzending') : null));
-    if (it.blokkerend === true) main.appendChild(h('div.blokbalk', { text: 'BLOKKEREND' + (it.lijn && it.lijn !== 'Overige' ? ' – LIJN ' + it.lijn : '') }));
+    if (it.blokkerend === true) main.appendChild(h('div.blokbalk', { text: L.blokTekst(it.lijn) }));
     main.appendChild(h('div.fotos', fotoVak(it, 'foto1', 'Foto 1'), fotoVak(it, 'foto2', 'Foto 2'), it.fotoResultaat || it.toestand !== T.OPEN ? fotoVak(it, 'resultaat', 'Resultaat') : null));
     if (it.opvolgingVan) main.appendChild(h('button.knop.donker', { type: 'button', text: 'Opvolging van ' + it.opvolgingVan, onclick: function () { ga('h=' + it.opvolgingVan); } }));
     if (it.opgevolgdDoor) main.appendChild(h('button.knop.donker', { type: 'button', text: 'Opgevolgd door ' + ((vind(it.opgevolgdDoor) || {}).nummer || it.opgevolgdDoor), onclick: function () { ga('h=' + it.opgevolgdDoor); } }));
@@ -1307,13 +1322,13 @@
         var dv = ontwerp('vg' + it.id, function () { return { ini: '' }; });
         if (g.gedeeld && !tabletIni()) main.appendChild(h('div.veld', h('label', { for: 'vgIni', text: 'Jouw initialen (verplicht)' }),
           h('input', { type: 'text', id: 'vgIni', value: dv.ini, maxlength: L.MAX.initialen, autocomplete: 'off', autocapitalize: 'characters', oninput: function () { dv.ini = this.value; } })));
-        main.appendChild(h('button.knop.groen', { type: 'button', text: 'LIJN VRIJGEVEN', onclick: function () {
-          var b = this; zeker(b, 'Tik opnieuw: lijn ' + (it.lijn || '') + ' vrijgeven', function () {
+        main.appendChild(h('button.knop.groen', { type: 'button', text: L.lijnenVan(it.lijn).length > 1 ? 'LIJNEN VRIJGEVEN' : 'LIJN VRIJGEVEN', onclick: function () {
+          var b = this; zeker(b, 'Tik opnieuw: ' + (L.lijnenVan(it.lijn).length > 1 ? 'lijnen ' : 'lijn ') + (it.lijn || '') + ' vrijgeven', function () {
             var w = tabletIni() || dv.ini;
             vast(b, function () { return doe('vrijgegeven', it, g.gedeeld ? { initialen: w } : {}); }).then(function (r) {
               if (!r) return;
               if (r.ok && g.gedeeld) { delete ontwerpen['vg' + it.id]; ini = { waarde: L.schoon(w, L.MAX.initialen).toUpperCase(), tot: Date.now() + CONFIG.INITIALEN_MINUTEN * 60000 }; }
-              zetMelding(r.ok ? 'Lijn vrijgegeven.' : r.reden, r.ok ? 'ok' : 'bad'); render();
+              zetMelding(r.ok ? (L.lijnenVan(it.lijn).length > 1 ? 'Lijnen vrijgegeven.' : 'Lijn vrijgegeven.') : r.reden, r.ok ? 'ok' : 'bad'); render();
             });
           });
         } }));
@@ -1421,7 +1436,7 @@
       box.textContent = '';
       box.appendChild(h('div.veld', h('label', { for: 'hzRed', text: 'Reden van de herziening' }),
         h('textarea', { id: 'hzRed', value: d.reden, maxlength: L.MAX.reden, placeholder: 'verplicht, bv. "verkeerde lijn"', oninput: function () { d.reden = this.value; } })));
-      box.appendChild(lijnKeuze(d.lijn, function (l) { d.lijn = l; teken(); }));
+      box.appendChild(lijnKeuze(d.lijn, function (l) { d.lijn = l; teken(); }, 'hz' + it.id));
       box.appendChild(h('div.veld', h('label', { for: 'hzMach', text: 'Machine / onderdeel' }),
         h('input', { type: 'text', id: 'hzMach', value: d.machine, maxlength: L.MAX.kort, oninput: function () { d.machine = this.value; } })));
       box.appendChild(urgentieKeuze(it.blokkerend === true ? 'Dringend' : d.urgentie, it.blokkerend === true, function (u) { d.urgentie = u; teken(); }));
@@ -1433,7 +1448,7 @@
     teken();
     main.appendChild(h('button.knop.geel', { type: 'button', text: 'HERZIEN', onclick: function () {
       var data = { reden: d.reden };
-      ['lijn', 'machine', 'urgentie', 'beschrijving'].forEach(function (f) { if (d[f] !== (it[f] || '')) data[f] = d[f]; });
+      ['lijn', 'machine', 'urgentie', 'beschrijving'].forEach(function (f) { if (f === 'lijn' ? L.lijnTekst(d.lijn, lijnNamen()) !== L.lijnTekst(it.lijn, lijnNamen()) : d[f] !== (it[f] || '')) data[f] = d[f]; });
       if (it.opvolgingVan && d.einddatum !== (it.einddatum || '')) data.einddatum = d.einddatum;
       vast(this, function () { return doe('herzien', it, data); }).then(function (r) {
         if (!r) return;
@@ -1463,7 +1478,7 @@
       !metToestand && b.herstelling ? v.nr || 'concept' : null,
       b.wacht ? h('span.label', 'wacht op verzending') : null].forEach(function (x) { if (x) metaEl.appendChild(x instanceof Node ? x : h('span', { text: x })); });
     return h('button.rij', { type: 'button', onclick: function () { ga('b=' + b.id); } },
-      h('span.lijn' + (v.lijn ? '' : '.geen'), { text: v.lijn || 'geen lijn' }), h('span.wat', { text: b.onderdeel || '' }), metaEl);
+      h('span.lijn' + (v.lijn ? '' : '.geen') + (L.lijnenVan(v.lijn).length > 1 ? '.meer' : ''), { text: v.lijn || 'geen lijn' }), h('span.wat', { text: b.onderdeel || '' }), metaEl);
   }
   // De bestellingen van een herstelling of concept; + BESTELLING alleen waar het mag.
   function gekoppeldEl(it, g, magNieuw) {

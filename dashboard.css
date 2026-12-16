@@ -301,3 +301,8 @@ td.inhoud { font-size: 13px; color: var(--tekst-2); max-width: 0; width: 40%; ov
 .vstab textarea { height: 60px; padding: 4px 6px; resize: vertical; }
 /* Productdata: een rij opent het paneel met het voorstel; met paneel blijven alle kolommen (.pdh). */
 .lijst.pd tbody tr { cursor: pointer; }
+
+/* Lijnen aanvinken (0.6.0): één of meer lijnen voor één herstelling */
+.formulier .lbl { display: block; font-size: 13px; font-weight: 700; margin: 0 0 4px; }
+.lijnvinken { display: flex; flex-wrap: wrap; gap: 4px 0; max-height: 11em; overflow-y: auto; padding: 4px 6px; border: 1px solid var(--lijn-sterk); border-radius: var(--r); background: #fff; }
+.lijnvinken label.keuze.vink { margin-right: 14px; min-width: 6.5em; }

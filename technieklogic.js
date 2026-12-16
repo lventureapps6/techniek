@@ -1,4 +1,4 @@
-/* VERSIE 0.5.0 */
+/* VERSIE 0.6.0 */
 /*
  * Techniek – regels.
  * Zuivere functies, zonder scherm, netwerk of opslag, zodat de tests exact de
@@ -14,7 +14,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   // ===== REGELS-BEGIN =====
-  var VERSIE = '0.5.0';
+  var VERSIE = '0.6.0';
 
   var T = {
     CONCEPT: 'Concept', OPEN: 'Open', GEMELD: 'Hersteld gemeld',
@@ -186,13 +186,52 @@
     return SOORTEN.filter(function (s) { return s !== 'aangemaakt' && kan(s, item, g).ok; });
   }
 
+  /* ---------------- Meerdere lijnen (0.6.0, vraag LVH 16-12-2026) ----------------
+     Een herstelling kan voor meerdere lijnen gelden. Het veld Lijn blijft één tekst: de lijnen met ", " ertussen, in de volgorde
+     van het tabblad Lijnen ("L1, L2, L7"). Eén lijn blijft gewoon "L1", dus bestaande gegevens hoeven niet omgezet te worden.
+     Toestand, melding, vrijgave en goedkeuring gelden voor alle lijnen samen (beslist LVH 16-12-2026). "Overige" staat altijd alleen.
+     Een lijnnaam mag daarom geen komma bevatten (Beheer weigert dat). */
+  var LIJN_SCHEIDING = ', ', OVERIGE = 'Overige', MAX_LIJN_TEKST = 400;
+  /** De lijnen van een herstelling, concept of bestelling als lijst (zonder dubbels): "L1, L2" → ['L1', 'L2']; leeg → []. */
+  function lijnenVan(v) {
+    var a = Array.isArray(v) ? v : String(v == null ? '' : v).split(',');
+    var u = [];
+    a.forEach(function (x) { var s = schoon(x, MAX.kort); if (s && u.indexOf(s) < 0) u.push(s); });
+    return u;
+  }
+  /** Lijst → tekst voor het veld Lijn, in de volgorde van `volgorde` (de namen uit Lijnen); onbekende achteraan in hun volgorde. */
+  function lijnTekst(lijst, volgorde) {
+    var a = lijnenVan(lijst), v = volgorde || [];
+    a = a.map(function (x, i) { var k = v.indexOf(x); return { x: x, k: k < 0 ? v.length + i : k }; })
+      .sort(function (p, q) { return p.k - q.k; }).map(function (o) { return o.x; });
+    return a.join(LIJN_SCHEIDING);
+  }
+  /** Geldt dit item (veld lijn) voor lijn `l`? Met een lijst: voor minstens één ervan. */
+  function heeftLijn(item, l) {
+    var mijn = lijnenVan(item && item.lijn), want = Array.isArray(l) ? l : [l];
+    return want.some(function (x) { return mijn.indexOf(x) >= 0; });
+  }
+  /** Lijnen voor op het scherm en het blad, zonder "Overige": [] als er geen echte lijn is. */
+  function echteLijnen(v) { return lijnenVan(v).filter(function (x) { return x !== OVERIGE; }); }
+
   /* ---------------- Velden nakijken ----------------
      ctx: { nu (ms), lijnen: [namen], techniekers: [initialen], lijnenUit: [namen van uitgezette lijnen] } */
   function veldLijn(v, ctx, ookUit) {
-    var s = schoon(v, MAX.kort);
+    // v: een tekst ("L1" of "L1, L2") of een lijst. Elke lijn moet bestaan.
     // ookUit: een toestel dat zonder verbinding werkte, kan een lijn kiezen die intussen uitgezet is. Die geldt, met een notitie in Log.
-    if (s && ctx.lijnen && ctx.lijnen.indexOf(s) < 0) return ookUit && (ctx.lijnenUit || []).indexOf(s) >= 0 ? { waarde: s, notitie: 'Lijn "' + s + '" staat intussen uit.' } : { fout: 'Onbekende lijn "' + s + '".' };
-    return { waarde: s };
+    var a = lijnenVan(v), notities = [];
+    if (a.length > 1 && a.indexOf(OVERIGE) >= 0) return { fout: '"' + OVERIGE + '" kan niet samen met een lijn.' };
+    for (var i = 0; i < a.length; i++) {
+      var s = a[i];
+      if (s.indexOf(',') >= 0) return { fout: 'Onbekende lijn "' + s + '".' };
+      if (ctx.lijnen && ctx.lijnen.indexOf(s) < 0) {
+        if (ookUit && (ctx.lijnenUit || []).indexOf(s) >= 0) notities.push('Lijn "' + s + '" staat intussen uit.');
+        else return { fout: 'Onbekende lijn "' + s + '".' };
+      }
+    }
+    var t = lijnTekst(a, (ctx.lijnen || []).concat(ctx.lijnenUit || []));
+    if (t.length > MAX_LIJN_TEKST) return { fout: 'Te veel lijnen gekozen.' };
+    return notities.length ? { waarde: t, notitie: notities.join(' ') } : { waarde: t };
   }
   function veldUrgentie(v) {
     if (leeg(v)) return { waarde: 'Gewoon' };
@@ -258,7 +297,7 @@
 
       case 'gelanceerd':
         if (heeft(d, 'toegewezen')) { if ((r = veldToegewezen(d.toegewezen, ctx)).fout) return nee('veld', r.fout); zet('toegewezen', r.waarde); }
-        if (!n.lijn) return nee('veld', 'Kies eerst een lijn.');
+        if (!lijnenVan(n.lijn).length) return nee('veld', 'Kies eerst een lijn.');
         if (!n.beschrijving) return nee('veld', 'Vul eerst een beschrijving in.');
         if (n.soort === 'opvolging' && !isDatum(n.einddatum)) return nee('veld', 'Een opvolging heeft een einddatum nodig.');
         if (!ctx.nummer) return nee('server', 'Lanceren kan alleen met verbinding.');
@@ -335,7 +374,7 @@
         var redenH = verplicht(d.reden, MAX.reden);
         if (!redenH) return nee('veld', 'Geef de reden van de herziening.');
         var gewijzigd = false;
-        if (heeft(d, 'lijn')) { if ((r = veldLijn(d.lijn, ctx)).fout || !r.waarde) return nee('veld', r.fout || 'Kies een lijn.'); gewijzigd = gewijzigd || r.waarde !== n.lijn; zet('lijn', r.waarde); }
+        if (heeft(d, 'lijn')) { if ((r = veldLijn(d.lijn, ctx)).fout || !r.waarde) return nee('veld', r.fout || 'Kies een lijn.'); gewijzigd = gewijzigd || r.waarde !== lijnTekst(n.lijn, ctx.lijnen); zet('lijn', r.waarde); }
         if (heeft(d, 'machine')) { var m = schoon(d.machine, MAX.kort); gewijzigd = gewijzigd || m !== (n.machine || ''); zet('machine', m); }
         if (heeft(d, 'urgentie')) {
           if ((r = veldUrgentie(d.urgentie)).fout) return nee('veld', r.fout);
@@ -611,7 +650,7 @@
     var u = { weken: weken, weeknr: weken.map(weekNummer), gelanceerd: nul(), goedgekeurd: nul(), open: nul(), openDringend: nul(), uitgevoerd: {}, doorloop: [] };
     var eerste = weken[0], maanden = {};
     rijen.forEach(function (r) {
-      if (opts.lijnen && opts.lijnen.indexOf(r.lijn) < 0) return;
+      if (opts.lijnen && !heeftLijn(r, opts.lijnen)) return;   // meerdere lijnen: telt mee als één ervan gekozen is
       var goed = r.toestand === T.GOEDGEKEURD || r.toestand === T.GOEDGEKEURD_TIJDELIJK, af = isAfgesloten(r);
       var wl = week(r.gelanceerdOp), wg = goed ? week(r.gecontroleerdOp) : '';
       // Afgesloten op: de goedkeuring, anders In toestand sinds (annuleren); zonder tijdstip geldt de week van het lanceren.
@@ -651,11 +690,18 @@
     return best;
   }
 
+  /** De balk BLOKKEREND: met één lijn "– LIJN L7 STAAT STIL", met meer "– LIJNEN L1, L2 STAAN STIL", zonder echte lijn (Overige) alleen BLOKKEREND. */
+  function blokTekst(lijn) {
+    var e = echteLijnen(lijn);
+    if (!e.length) return 'BLOKKEREND';
+    return 'BLOKKEREND – ' + (e.length > 1 ? 'LIJNEN ' : 'LIJN ') + e.join(LIJN_SCHEIDING).toUpperCase() + (e.length > 1 ? ' STAAN STIL' : ' STAAT STIL');
+  }
+
   function bladGegevens(item, verzoek, appUrl) {
     var v = item.bladversie || 1, t = verzoek && verzoek.reden === 'herzien' ? String(verzoek.toelichting || '') : '';
     var b = {
       nummer: item.nummer || '', bladversie: v, urgentie: item.urgentie || 'Gewoon', dringend: item.urgentie === 'Dringend',
-      blokkerend: item.blokkerend === true ? 'BLOKKEREND – LIJN ' + String(item.lijn || '').toUpperCase() + ' STAAT STIL' : '',
+      blokkerend: item.blokkerend === true ? blokTekst(item.lijn) : '',
       datum: item.aangemaaktOp ? dmj(datumBrussel(item.aangemaaktOp)) : '', lijn: item.lijn || '', machine: item.machine || '', door: item.aangemaaktDoor || '',
       titel: v > 1 ? 'HERZIEN' : item.opvolgingVan ? 'OPVOLGING' : '', herzien: null, opvolging: null,
       qr: appUrl + '#h=' + encodeURIComponent(item.nummer || item.id)
@@ -708,7 +754,7 @@
       + (b.blokkerend ? '<table style="margin-top:6pt"><tr><td bgcolor="#000" style="background-color:#000;color:#fff;' + exact + 'font-size:16pt;font-weight:bold;padding:5pt 8pt">' + esc(b.blokkerend) + '</td></tr></table>' : '')
       + '<table class="vak" style="margin-top:6pt"><tr>'
       + '<td width="20%"><div class="lbl">Datum</div>' + esc(b.datum) + '</td>'
-      + '<td width="15%"><div class="lbl">Lijn</div><b style="font-size:14pt">' + esc(b.lijn) + '</b></td>'
+      + '<td width="15%"><div class="lbl">' + (lijnenVan(b.lijn).length > 1 ? 'Lijnen' : 'Lijn') + '</div><b style="font-size:' + (b.lijn.length > 10 ? (b.lijn.length > 24 ? 9 : 11) : 14) + 'pt">' + esc(b.lijn) + '</b></td>'
       + '<td width="40%"><div class="lbl">Machine / onderdeel</div>' + esc(b.machine) + '</td>'
       + '<td width="25%"><div class="lbl">Opgemaakt door</div>' + esc(b.door) + '</td>'
       + '</tr></table>'
@@ -1065,7 +1111,7 @@
   }
 
   return {
-    VERSIE: VERSIE, T: T, URGENTIES: URGENTIES, RECHTEN: RECHTEN, SOORTEN: SOORTEN, KOLOMMEN: KOLOMMEN, BEGIN_LIJNEN: BEGIN_LIJNEN, MAX: MAX,
+    VERSIE: VERSIE, T: T, LIJN_SCHEIDING: LIJN_SCHEIDING, OVERIGE: OVERIGE, lijnenVan: lijnenVan, lijnTekst: lijnTekst, heeftLijn: heeftLijn, echteLijnen: echteLijnen, blokTekst: blokTekst, veldLijn: veldLijn, URGENTIES: URGENTIES, RECHTEN: RECHTEN, SOORTEN: SOORTEN, KOLOMMEN: KOLOMMEN, BEGIN_LIJNEN: BEGIN_LIJNEN, MAX: MAX,
     schoon: schoon, datumBrussel: datumBrussel, isDatum: isDatum, heeftRecht: heeftRecht, isBeheer: isBeheer, gebruikerVan: gebruikerVan,
     isAfgesloten: isAfgesloten, kan: kan, acties: acties, verwerk: verwerk, kanUpload: kanUpload, kanOmzetten: kanOmzetten, verschil: verschil, inhoudTekst: inhoudTekst,
     wachtOp: wachtOp, tegels: tegels, ouderdom: ouderdom, vergelijk: vergelijk, zoek: zoek, plooi: plooi, maakId: maakId, metWachtrij: metWachtrij,

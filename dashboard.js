@@ -1738,7 +1738,31 @@
       h('dt', { text: 'Beheerlog' }), h('dd', { text: t.beheerlog ? 'aan' : 'uit (BEHEERLOG = uit)' }),
       h('dt', { text: 'Vrije ruimte in Drive' }), h('dd', !(dr && dr.grens) ? 'onbekend' : dr.grens - dr.gebruikt < 2 * 1073741824   // SPEC 13.3: waarschuwen onder 2 GB
         ? h('span', { class: 'lab rood', text: gb(dr.grens - dr.gebruikt) + ' vrij van ' + gb(dr.grens) + ': minder dan 2 GB' }) : gb(dr.grens - dr.gebruikt) + ' vrij van ' + gb(dr.grens))));
-    pag.appendChild(h('div', { class: 'beheer' }, gebruikers, sessies, toestand, techniekers, lijnenS));
+    var ml = t.mail || { herstellingen: [], bestellingen: [], fout: '', quotum: null }, meldM = h('span', { class: 'uitleg', role: 'status' });
+    toestand.querySelector('dl').append(h('dt', { text: 'Mail' }), h('dd', ml.fout ? h('span', { class: 'lab rood', text: 'laatste fout: ' + ml.fout })
+      : (ml.herstellingen.length || ml.bestellingen.length ? 'aan' : 'uit (geen ontvangers)') + (ml.quotum != null ? ' · nog ' + ml.quotum + ' ontvangers vandaag' : '')));
+    var vakH = h('textarea', { id: 'mail-h', rows: 3, style: 'width:100%', spellcheck: 'false', placeholder: 'naam@voorbeeld.be' });
+    var vakB = h('textarea', { id: 'mail-b', rows: 3, style: 'width:100%', spellcheck: 'false', placeholder: 'naam@voorbeeld.be' });
+    vakH.value = ml.herstellingen.join('\n'); vakB.value = ml.bestellingen.join('\n');
+    function mailKnop(tekst, data, gelukt) {
+      return h('button', { type: 'button', class: 'knop', text: tekst, disabled: !!uitReden(), title: uitReden() || null, onclick: function () {
+        var k = this; if (uitReden()) { meldM.textContent = uitReden(); return; }
+        k.disabled = true; meldM.textContent = 'Bezig…';
+        verzoek('mail_instellen', data()).then(function (r) {
+          k.disabled = false;
+          if (r.ok) { meldM.textContent = gelukt(r); if (r.mail) { st.beheer.toestand.mail = r.mail; } return; }
+          meldM.textContent = N.foutTekst(r.error) + (r.detail ? ' (' + r.detail + ')' : '');
+        });
+      } });
+    }
+    var mailS = h('section', h('h2', { text: 'Mail bij een nieuw item' }),
+      h('p', { class: 'uitleg', text: 'Bij elke nieuwe herstelling (bij het lanceren) en elke nieuwe bestelling krijgen deze adressen een korte mail met een link naar het item in het dashboard. Eén adres per regel; leeg = geen mail. Items die met TEST beginnen, gaan alleen naar de eigenaar van het script.' }),
+      h('label', { for: 'mail-h', text: 'Herstellingen' }), vakH, h('label', { for: 'mail-b', text: 'Bestellingen' }), vakB,
+      h('div', { style: 'margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap' },
+        mailKnop('Bewaren', function () { return { herstellingen: vakH.value, bestellingen: vakB.value }; }, function () { return 'Bewaard.'; }),
+        mailKnop('Testmail sturen', function () { return { test: true }; }, function (r) { return 'Testmail verstuurd naar ' + r.verstuurd + ' adres(sen). Bewaar eerst als je iets wijzigde.'; }),
+        meldM));
+    pag.appendChild(h('div', { class: 'beheer' }, gebruikers, sessies, toestand, mailS, techniekers, lijnenS));
   };
 
   /* ======================= Start ======================= */
